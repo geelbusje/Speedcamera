@@ -3,7 +3,6 @@ import hashlib
 import json
 import math
 import threading
-from pathlib import Path
 from datetime import datetime, timedelta, timezone
 
 
@@ -44,43 +43,6 @@ class VideoImport:
     def status(self):
         with self.lock:
             return {**self.state, 'available': self.app.recognition is not None}
-
-    def import_path(self, path, channel=1, start=None, merge=False):
-        """Queue a video that is already available on the server."""
-        a = self.app
-        if a.recognition is None:
-            raise ValueError('Voertuigmodel ontbreekt.')
-        path = Path(path)
-        if not path.is_file():
-            raise ValueError('Videobestand bestaat niet.')
-        config = a.load_json(a.ROOT / 'metingen.json', {}).get(str(channel))
-        if not config:
-            raise ValueError(f'Geen meetinstelling voor kanaal {channel}.')
-        config = a.calibration(config)
-        start = start or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-        digest = hashlib.sha256()
-        with path.open('rb') as source_file:
-            for block in iter(lambda: source_file.read(1024 * 1024), b''):
-                digest.update(block)
-        source = hashlib.sha256((digest.hexdigest() + '|' + str(channel) + '|' +
-                                 start.isoformat()).encode()).hexdigest()
-        config_json = json.dumps(config, sort_keys=True)
-        with self.lock:
-            if self.busy:
-                return False
-        with a.PHOTO_LOCK, a.archive:
-            previous = a.archive.execute('SELECT config FROM video_source WHERE source=?', (source,)).fetchone()
-            if previous:
-                return False
-            a.archive.execute('INSERT INTO video_source VALUES (?,?,?,?)',
-                              (source, config_json, channel, start.isoformat()))
-        with self.lock:
-            self.busy = True
-            self.cancel.clear()
-            self.state = dict(state='processing', source=path.name, received=0, size=path.stat().st_size,
-                              frames=0, seconds=0, added=0, matched=0, repeated=0, photos=0, without_photo=0)
-        threading.Thread(target=self.process, args=(path, source, (config, channel, start, merge)), daemon=True).start()
-        return True
 
     def upload(self, handler):
         a = self.app
@@ -233,4 +195,3 @@ class VideoImport:
         self.update(**{field: values[field] + 1,
                        'photos': values['photos'] + int(not has_photo and status.startswith('saved')),
                        'without_photo': values['without_photo'] + int(not has_photo and not status.startswith('saved'))})
-
