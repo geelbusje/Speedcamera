@@ -52,14 +52,16 @@ github_update = {"running": False, "started": None, "finished": None, "ok": None
 GITHUB_UPDATE_LOCK = threading.Lock()
 
 def run_github_update():
-    if not GITHUB_UPDATE_COMMAND:
-        with GITHUB_UPDATE_LOCK:
-            github_update.update(running=False, finished=time.time(), ok=False, output="Geen GITHUB_UPDATE_COMMAND ingesteld op de QNAP.")
-        return
     try:
-        completed = subprocess.run(shlex.split(GITHUB_UPDATE_COMMAND), capture_output=True, text=True, timeout=300, check=False)
+        boot = Path("/data/qnap_boot.py")
+        scope = {"__name__": "qnap_updater"}
+        exec(compile(boot.read_text(encoding="utf-8"), str(boot), "exec"), scope)
+        scope["install"]()
         with GITHUB_UPDATE_LOCK:
-            github_update.update(running=False, finished=time.time(), ok=completed.returncode == 0, output=(completed.stdout + "\n" + completed.stderr).strip()[-12000:] or "Geen uitvoer.")
+            github_update.update(running=False, finished=time.time(), ok=True,
+                                 output="GitHub-versie geïnstalleerd; site herstart.")
+        time.sleep(1)
+        os.execv(sys.executable, [sys.executable, str(Path("/data/app/nas.py"))])
     except Exception as error:
         with GITHUB_UPDATE_LOCK:
             github_update.update(running=False, finished=time.time(), ok=False, output=str(error))
@@ -1327,6 +1329,9 @@ class Page(BaseHTTPRequestHandler):
 
 def site_version(root):
     import subprocess
+    revision = root / "REVISION"
+    if revision.exists():
+        return revision.read_text(encoding="ascii").strip()[:12]
     try:
         def git(*args):
             return subprocess.check_output(
