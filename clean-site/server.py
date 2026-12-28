@@ -44,16 +44,19 @@ class Handler(SimpleHTTPRequestHandler):
             if len(payload) > MAX_ARCHIVE:
                 raise ValueError("GitHub-archief is te groot")
             with ZipFile(io.BytesIO(payload)) as archive:
-                name = next((n for n in archive.namelist() if n.endswith("/clean-site/index.html")), None)
-                if name is None:
-                    raise ValueError("clean-site/index.html ontbreekt op GitHub")
-                page = archive.read(name)
+                names = {file: next((n for n in archive.namelist() if n.endswith("/clean-site/" + file)), None)
+                         for file in ("index.html", "app.js", "server.py")}
+                if not all(names.values()):
+                    raise ValueError("Sitebestanden ontbreken op GitHub")
+                files = {file: archive.read(path) for file, path in names.items()}
+                page = files["index.html"]
                 if not page.lower().startswith(b"<!doctype html>"):
                     raise ValueError("Ongeldige website in GitHub-archief")
             ROOT.mkdir(parents=True, exist_ok=True)
-            temporary = ROOT / "index.html.update"
-            temporary.write_bytes(page)
-            os.replace(temporary, ROOT / "index.html")
+            for name, content in files.items():
+                temporary = ROOT / (name + ".update")
+                temporary.write_bytes(content)
+                os.replace(temporary, ROOT / name)
             (ROOT / "version.json").write_text(json.dumps({"commit": commit}), encoding="utf-8")
             return self.reply(200, {"message": "Website bijgewerkt vanaf GitHub.", "commit": commit})
         except Exception as error:
