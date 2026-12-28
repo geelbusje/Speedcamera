@@ -1,0 +1,22 @@
+version: "3.8"
+services:
+  straatmeter:
+    image: python:3.12-slim
+    restart: unless-stopped
+    ports:
+      - "0.0.0.0:8765:8765"
+    volumes:
+      - opslag:/data
+      - /share/Public/straatmeter-offline-update:/offline:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    environment:
+      ACCESS_HASH: '0449e31eadf7af44f330349b708347729d7d2341f05c9dce025a78cbb240a7df'
+      HUB_VERIFY_MAC: "0"
+      OFFLINE: "1"
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command: ["python", "/offline/install_nas.py"]
+volumes:
+  opslag: {}

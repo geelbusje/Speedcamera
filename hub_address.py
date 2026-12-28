@@ -34,7 +34,10 @@ def hints(name):
         except (OSError, ValueError):
             pass
         if os.getenv("HUB_HINT"):
-            yield str(IPv4Address(os.environ["HUB_HINT"]))
+            try:
+                yield str(IPv4Address(os.environ["HUB_HINT"]))
+            except ValueError:
+                pass
     yield name
     yield name + ".local"
     yield from local_names(name)
@@ -48,13 +51,31 @@ def neighbors(mac):
         ).splitlines()
         column = 1
     else:
-        with open("/proc/net/arp", encoding="ascii") as table:
+        with open(os.getenv("HUB_ARP_TABLE", "/proc/net/arp"), encoding="ascii") as table:
             rows = table.readlines()
         column = 3
     for row in rows:
         fields = row.lower().replace("-", ":").split()
         if len(fields) > column and fields[column] == mac:
             yield fields[0]
+
+
+def refresh_neighbors(network):
+    """Trigger local ARP resolution without requiring raw socket privileges."""
+    if not network.is_private or network.num_addresses > 1024:
+        return
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
+        udp.setsockopt(socket.IPPROTO_IP, socket.IP_TTL, 1)
+        for index, ip in enumerate(network.hosts(), 1):
+            try:
+                udp.sendto(b"", (str(ip), 9))
+            except OSError:
+                continue
+            if index % 64 == 0:
+                time.sleep(.2)
+                yield
+        time.sleep(.6)
+        yield
 
 
 def discover_hub(name, mac, network):
@@ -105,6 +126,23 @@ def discover_hub(name, mac, network):
         '<s:Body><d:Probe><d:Types>n:NetworkVideoTransmitter</d:Types>'
         '</d:Probe></s:Body></s:Envelope>'
     ).encode()
+    try:
+        announce_devices(probe, network)
+    except OSError:
+        pass  # Some NAS interfaces do not support multicast.
+    address = reachable()
+    if address:
+        return address
+    for _ in refresh_neighbors(network):
+        address = reachable()
+        if address:
+            return address
+    if checked:
+        raise ConnectionError("RTSP")
+    raise LookupError("HANOHUB")
+
+
+def announce_devices(probe, network):
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as udp:
         udp.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 1)
         udp.sendto(probe, ("239.255.255.250", 3702))
@@ -117,12 +155,6 @@ def discover_hub(name, mac, network):
                 break
             if IPv4Address(ip) in network:
                 udp.sendto(b"", (ip, 9))
-    address = reachable()
-    if address:
-        return address
-    if checked:
-        raise ConnectionError("RTSP")
-    raise LookupError("HANOHUB")
 
 
 def hub_address(name):

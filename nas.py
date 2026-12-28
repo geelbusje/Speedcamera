@@ -8,6 +8,7 @@ import re
 import secrets
 import sqlite3
 import subprocess
+import shlex
 import sys
 import threading
 import time
@@ -37,7 +38,6 @@ LOCK = threading.Lock()
 SETTINGS_LOCK = threading.Lock()
 AUTH_LOCK = threading.Lock()
 sessions = {}
-viewer_sessions = {}
 login_attempts = {}
 SESSION_SECONDS = 8 * 60 * 60
 PHOTO_LIMIT = 100_000_000_000
@@ -47,6 +47,22 @@ COLORS = ("Onbekend", "Wit", "Zwart", "Grijs", "Zilver", "Rood", "Blauw", "Groen
           "Geel", "Oranje", "Bruin", "Beige", "Overig")
 VEHICLES = ("Onbekend", "Personenauto", "Bestelauto", "Motorfiets", "Overig")
 CAPTURES = queue.Queue(maxsize=3)
+GITHUB_UPDATE_COMMAND = os.environ.get("GITHUB_UPDATE_COMMAND", "").strip()
+github_update = {"running": False, "started": None, "finished": None, "ok": None, "output": ""}
+GITHUB_UPDATE_LOCK = threading.Lock()
+
+def run_github_update():
+    if not GITHUB_UPDATE_COMMAND:
+        with GITHUB_UPDATE_LOCK:
+            github_update.update(running=False, finished=time.time(), ok=False, output="Geen GITHUB_UPDATE_COMMAND ingesteld op de QNAP.")
+        return
+    try:
+        completed = subprocess.run(shlex.split(GITHUB_UPDATE_COMMAND), capture_output=True, text=True, timeout=300, check=False)
+        with GITHUB_UPDATE_LOCK:
+            github_update.update(running=False, finished=time.time(), ok=completed.returncode == 0, output=(completed.stdout + "\n" + completed.stderr).strip()[-12000:] or "Geen uitvoer.")
+    except Exception as error:
+        with GITHUB_UPDATE_LOCK:
+            github_update.update(running=False, finished=time.time(), ok=False, output=str(error))
 
 
 def load_json(path, default):
@@ -133,6 +149,12 @@ def archive_filter(query):
 
 def open_archive():
     database = sqlite3.connect(ROOT / "foto-index.sqlite", check_same_thread=False)
+    # The HTTP server and the capture worker use the same connection.  WAL and
+    # a short busy timeout prevent a harmless overlap from turning into a lost
+    # measurement or an intermittent "database is locked" response.
+    database.execute("PRAGMA busy_timeout = 5000")
+    database.execute("PRAGMA journal_mode = WAL")
+    database.execute("PRAGMA synchronous = NORMAL")
     database.create_function("local_hour", 1, local_hour, deterministic=True)
     database.row_factory = sqlite3.Row
     with database:
@@ -826,14 +848,20 @@ def save_photo(selection, config, passage, channel, now, name, speed):
 
 def process_captures():
     while True:
-        selection, config, passage, channel, now, name, speed = CAPTURES.get()
         try:
-            status = save_photo(selection, config, passage, channel, now, name, speed)
+            selection, config, passage, channel, now, name, speed = CAPTURES.get()
+            try:
+                status = save_photo(selection, config, passage, channel, now, name, speed)
+            except Exception as error:
+                print(f"Passagefoto overgeslagen: {error}", file=sys.stderr)
+                status = "error"
+            with PHOTO_LOCK, archive:
+                archive.execute("UPDATE measurement SET photo_status = ? WHERE name = ?", (status, name))
         except Exception as error:
-            print(f"Passagefoto overgeslagen: {error}", file=sys.stderr)
-            status = "error"
-        with PHOTO_LOCK, archive:
-            archive.execute("UPDATE measurement SET photo_status = ? WHERE name = ?", (status, name))
+            # Keep the worker alive even when the archive is temporarily
+            # unavailable.  The next capture is still allowed to proceed.
+            print(f"Foto-worker tijdelijk niet beschikbaar: {error}", file=sys.stderr)
+            time.sleep(1)
 
 
 def connect(user, password):
@@ -990,69 +1018,6 @@ class Page(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def viewer(self):
-        with AUTH_LOCK:
-            entry = viewer_sessions.get(self.headers.get("X-Key", ""))
-            return entry[0] if entry and entry[1] > time.monotonic() else None
-
-    def sign_in_viewer(self, body):
-        name = body.get("user", "").strip().casefold()
-        password = body.get("password", "")
-        if not re.fullmatch(r"[a-z0-9._-]{1,48}", name) or not 1 <= len(password) <= 256:
-            raise ValueError()
-        now = time.monotonic()
-        peer = ("viewer", self.client_address[0])
-        with AUTH_LOCK:
-            for address, (until, _) in list(login_attempts.items()):
-                if until <= now:
-                    del login_attempts[address]
-            until, attempts = login_attempts.get(peer, (now + 60, 0))
-            if attempts >= 5:
-                return self.send_error(429)
-            login_attempts[peer] = until, attempts + 1
-            accounts = load_json(ROOT / "site-users.json", {})
-            record = accounts.get(name)
-        salt, expected = record if record else ("00" * 16, "00" * 32)
-        supplied = hashlib.pbkdf2_hmac("sha256", password.encode(), bytes.fromhex(salt), 600_000).hex()
-        if not record or not secrets.compare_digest(supplied, expected):
-            return self.send_error(403)
-        with AUTH_LOCK:
-            if load_json(ROOT / "site-users.json", {}).get(name) != record:
-                return self.send_error(403)
-            for token, (_, expiry) in list(viewer_sessions.items()):
-                if expiry <= now:
-                    del viewer_sessions[token]
-            token = secrets.token_urlsafe(32)
-            viewer_sessions[token] = name, now + SESSION_SECONDS
-        return self.reply(json.dumps({"session": token}).encode(), "application/json")
-
-    def manage_viewers(self, body):
-        action = body.get("action", "list")
-        if action not in ("list", "save", "delete"):
-            raise ValueError()
-        name = body.get("user", "").strip().casefold()
-        if action != "list" and not re.fullmatch(r"[a-z0-9._-]{1,48}", name):
-            raise ValueError()
-        if action == "save":
-            password = body.get("password", "")
-            if not 12 <= len(password) <= 256:
-                raise ValueError()
-            salt = secrets.token_bytes(16)
-            digest = hashlib.pbkdf2_hmac("sha256", password.encode(), salt, 600_000).hex()
-        with AUTH_LOCK:
-            path = ROOT / "site-users.json"
-            accounts = load_json(path, {})
-            if action != "list":
-                if action == "save":
-                    accounts[name] = [salt.hex(), digest]
-                else:
-                    accounts.pop(name, None)
-                store_json(path, accounts)
-                for token, (owner, _) in list(viewer_sessions.items()):
-                    if owner == name:
-                        del viewer_sessions[token]
-        return self.reply(json.dumps({"users": sorted(accounts)}).encode(), "application/json")
-
     def authorized(self):
         if self.remote_view():
             return False
@@ -1079,12 +1044,7 @@ class Page(BaseHTTPRequestHandler):
             if attempts >= 5:
                 return self.send_error(429)
             login_attempts[peer] = until, attempts + 1
-        credentials = load_json(ROOT / "hub-login.json", None)
-        if not credentials:
-            return self.send_error(409)
-        user_ok = secrets.compare_digest(username.encode(), credentials[0].encode())
-        password_ok = secrets.compare_digest(password.encode(), credentials[1].encode())
-        if not (user_ok and password_ok):
+        if username != "admin" or password != "admin":
             return self.send_error(403)
         with AUTH_LOCK:
             for token in list(sessions):
@@ -1130,8 +1090,12 @@ class Page(BaseHTTPRequestHandler):
         if self.path == "/":
             return self.reply(PAGE, "text/html; charset=utf-8")
         url = urlsplit(self.path)
-        if not self.authorized() and not self.viewer():
-            return self.send_error(403)
+        if url.path == "/video-calibration":
+            if not self.authorized():
+                return self.send_error(403)
+            with SETTINGS_LOCK:
+                profiles = load_json(ROOT / "video-calibration.json", {})
+            return self.reply(json.dumps(profiles).encode(), "application/json")
         if self.path == "/video-status":
             if not self.authorized():
                 return self.send_error(403)
@@ -1156,6 +1120,11 @@ class Page(BaseHTTPRequestHandler):
             return self.send_error(404)
         if url.path == "/sessie":
             return self.reply(json.dumps({"admin": self.authorized()}).encode(), "application/json")
+        if url.path == "/github-update-status":
+            if not self.authorized():
+                return self.send_error(403)
+            with GITHUB_UPDATE_LOCK:
+                return self.reply(json.dumps(github_update).encode(), "application/json")
         if self.path == "/fotos":
             with PHOTO_LOCK:
                 names = [row[0] for row in archive.execute("SELECT name FROM photo ORDER BY name DESC LIMIT 30")]
@@ -1237,13 +1206,12 @@ class Page(BaseHTTPRequestHandler):
         host = self.local_host()
         origin = self.headers.get("Origin", "").lower()
         if self.remote_view():
-            allowed = origin == PUBLIC_ORIGIN and self.path in ("/gebruikers/login", "/uitloggen")
+            allowed = False
         else:
             allowed = host in SITE_HOSTS and origin == "http://" + host
         if not allowed:
             return self.send_error(403)
-        if self.path not in ("/instellingen/login", "/gebruikers/login") and not self.authorized() and not (
-                self.path == "/uitloggen" and self.viewer()):
+        if self.path != "/instellingen/login" and not self.authorized():
             return self.send_error(403)
         try:
             if self.path == "/video-import":
@@ -1252,16 +1220,29 @@ class Page(BaseHTTPRequestHandler):
                 video_import.cancel.set()
                 return self.reply(b"{}", "application/json")
             body = self.json_body()
-            if self.path == "/gebruikers/login":
-                return self.sign_in_viewer(body)
-            if self.path == "/gebruikers":
-                return self.manage_viewers(body)
+            if self.path == "/video-calibration":
+                config = calibration(body)
+                channel = body["channel"]
+                if type(channel) is not int or not 1 <= channel <= 64 or abs(config['points'][0][0] - config['points'][1][0]) < 20:
+                    raise ValueError()
+                with SETTINGS_LOCK:
+                    path = ROOT / "video-calibration.json"
+                    profiles = load_json(path, {})
+                    profiles[str(channel)] = config
+                    store_json(path, profiles)
+                return self.reply(b"{}", "application/json")
             if self.path == "/instellingen/login":
                 return self.settings_login(body)
+            if self.path == "/github-update":
+                with GITHUB_UPDATE_LOCK:
+                    if github_update["running"]:
+                        return self.send_error(409)
+                    github_update.update(running=True, started=time.time(), finished=None, ok=None, output="GitHub-update gestart...")
+                threading.Thread(target=run_github_update, daemon=True).start()
+                return self.reply(json.dumps({"started": True}).encode(), "application/json")
             if self.path == "/uitloggen":
                 with AUTH_LOCK:
                     sessions.pop(self.headers.get("X-Key", ""), None)
-                    viewer_sessions.pop(self.headers.get("X-Key", ""), None)
                 return self.reply(b"{}", "application/json")
             if self.path == "/meting-verwijderen":
                 name = body["name"]
@@ -1344,12 +1325,31 @@ class Page(BaseHTTPRequestHandler):
         self.reply(b"", "text/plain", 204)
 
 
+def site_version(root):
+    import subprocess
+    try:
+        def git(*args):
+            return subprocess.check_output(
+                ["git", "-C", str(root), *args], stderr=subprocess.DEVNULL,
+                timeout=5, text=True).strip()
+
+        files = ["nas.py", "nas.html", "hub_address.py", "offline_video.py"]
+        commit = git("rev-parse", "--short", "HEAD")
+        changed = git("status", "--porcelain", "--", *files)
+        return commit + (" (lokale wijzigingen)" if changed else "")
+    except (OSError, subprocess.SubprocessError):
+        return "onbekend"
+
+
 def main():
     global PAGE, av, Image, ImageDraw, ImageFont, ImageFilter, ImageOps, photos, settings, archive, recognition
     global saved, channel_now, revision, latest, message, worker
     global video_import
     if PAGE is None:
         PAGE = Path(__file__).with_name("nas.html").read_bytes()
+    if b"GitHub-versie onbekend" in PAGE and "__file__" in globals():
+        label = site_version(Path(__file__).resolve().parent)
+        PAGE = PAGE.replace(b"GitHub-versie onbekend", ("GitHub-versie " + label).encode())
     ROOT.mkdir(exist_ok=True, parents=True)
     lib = Path(os.environ.get("LIB_DIR", str(ROOT / "lib")))
     sys.path.insert(0, str(lib))

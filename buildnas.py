@@ -39,7 +39,6 @@ services:
     {network}
     volumes:
       - opslag:/data{arp_mount}
-      - /share/Public/FTP-HomeHub:/video-source:ro
     security_opt:
       - no-new-privileges:true
     cap_drop: [ALL]
@@ -48,9 +47,6 @@ services:
       HUB_VERIFY_MAC: "1"{hint}{arp_setting}
       PYTHONUNBUFFERED: "1"
       PYTHONDONTWRITEBYTECODE: "1"
-      VIDEO_FOLDER: "/video-source"
-      VIDEO_CHANNEL: "1"
-      VIDEO_SCAN_SECONDS: "15"
     command:
       - python
       - -c
@@ -60,4 +56,3 @@ services:
 volumes:
   opslag: {{}}
 """, encoding="utf-8")
-

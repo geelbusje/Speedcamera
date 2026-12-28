@@ -1,0 +1,16 @@
+{
+  "app/hub_address.py": "7c77793f6a76e59db4eefb4ce5af87055c4b8de33244c286a4d85545f0ba1aac",
+  "app/nas.html": "376210c22e524ecf68afa3a35214ac98f24f5e2c86fc510d38b18b7591981317",
+  "app/nas.py": "6f9cc660da90fef9e22f961a41aca89a54270e82d2e710d836447bfb9b106cd6",
+  "app/offline_video.py": "bdfe0e4acf7ded5209bad111c7f291f3b770effcffd52a2c049cc74931822502",
+  "install_nas.py": "a9233af33bee1b32522aa74e9acf4f7ae2d84ad9e51a7f832653fbe795e70bb6",
+  "model/deploy.prototxt": "2d180f723b3109e21f8287f6b3c691390d07b60eed998327cd3259ffa0e50608",
+  "model/mobilenet_iter_73000.caffemodel": "52eed8be80522c152a17fb56740de705b79881bde1a167e0e747310523685fc7",
+  "model/yolox_tiny.onnx": "427cc366d34e27ff7a03e2899b5e3671425c262ea2291f88bb942bc1cc70b0f7",
+  "requirements.lock": "86fa526baf068058a9f692232b1a22b8b890b9e75e62213c16c5b9ea51517eca",
+  "wheels-linux-x64/av-16.0.1-cp312-cp312-manylinux_2_28_x86_64.whl": "daecc2072b82b6a942acbdaa9a2e00c05234c61fef976b22713983c020b07992",
+  "wheels-linux-x64/numpy-2.2.6-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl": "fd83c01228a688733f1ded5201c678f0c53ecc1006ffbc404db9f7a899ac6249",
+  "wheels-linux-x64/opencv_python_headless-4.12.0.88-cp37-abi3-manylinux2014_x86_64.manylinux_2_17_x86_64.whl": "236c8df54a90f4d02076e6f9c1cc763d794542e886c576a6fee46ec8ff75a7a9",
+  "wheels-linux-x64/pillow-12.3.0-cp312-cp312-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl": "78cb2c6865a35ab8ff8b75fd122f6033b92a62c82801110e48ddd6c936a45d91",
+  "wheels-linux-x64/tzdata-2026.6-py2.py3-none-any.whl": "0a10eec6e13ef16b627fabed9a5f2ba61a62b1c67f327305f4e7e412a70b4aec"
+}

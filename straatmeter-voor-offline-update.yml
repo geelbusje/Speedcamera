@@ -1,0 +1,27 @@
+version: "3.8"
+services:
+  straatmeter:
+    image: python:3.12-slim
+    restart: unless-stopped
+    network_mode: host
+    volumes:
+      - opslag:/data
+      - /share/homes/Admag/straatmeter-pakket.txt:/straatmeter-pakket.txt:ro
+    security_opt:
+      - no-new-privileges:true
+    cap_drop: [ALL]
+    environment:
+      PAIR_HASH: '9e6d2f3a663246c46af0b4b9657f8ce320ca656c6363b986538c57bf0da8da38'
+      ACCESS_HASH: '0449e31eadf7af44f330349b708347729d7d2341f05c9dce025a78cbb240a7df'
+      HUB_VERIFY_MAC: "1"
+      HUB_HINT: "192.168.68.106"
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+    command:
+      - python
+      - -c
+      - |
+        import base64,zlib
+        exec(zlib.decompress(base64.b64decode(open('/straatmeter-pakket.txt', 'rb').read())))
+volumes:
+  opslag: {}

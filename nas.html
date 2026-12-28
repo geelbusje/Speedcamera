@@ -46,10 +46,11 @@ dialog img{width:100%;object-fit:contain;max-height:70vh;display:block;margin:10
 #filters :focus{outline:2px solid #67ebca}
 #gallery-controls{margin-top:12px}
 #filter-count{margin-left:auto;color:#67ebca}
-body.locked > :not(#settings-login),#close-settings,#open-settings{display:none!important}
+body.locked > :not(#settings-login){display:none!important}
+body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 </style>
 <body class="locked">
-<header><div><small>▰ ▰ ▰　STRAATMETER</small><h1 id="camera">Home Hub</h1></div><button id="link">Livebeeld starten</button><button id="open-settings">Instellingen</button><button id="logout">Uitloggen</button></header>
+<header><div><small>▰ ▰ ▰　STRAATMETER</small><h1 id="camera">Home Hub</h1></div><button id="link">Livebeeld starten</button><button id="open-settings">Beheer</button><button id="logout">Uitloggen</button></header>
 <section id="channel-controls" style="margin-bottom:20px"><label>Kanaal <select id="ch" style="padding:10px;font:inherit;border-radius:8px"></select></label><button id="save" disabled>Bewaar als Winkeldeurbel</button><span id="hint">Kies het kanaal met de straat.</span></section>
 <form id="login" style="margin-bottom:20px">
 <label>Home Hub · alleen gebruiken op je vertrouwde thuisnetwerk (HTTP)</label>
@@ -116,31 +117,13 @@ body.locked > :not(#settings-login),#close-settings,#open-settings{display:none!
 </section>
 </dialog>
 <dialog id="settings-login" aria-labelledby="settings-title">
-<section><h2 id="settings-title">Inloggen bij Straatmeter</h2><button id="close-settings" type="button">Sluiten</button></section>
-<form id="viewer-login">
-<label>Gebruikersnaam <input name="user" autocomplete="username" required></label>
-<label>Wachtwoord <input name="password" type="password" autocomplete="current-password" required></label>
-<button>Inloggen</button><p id="viewer-feedback" role="status"></p>
-</form>
-<p id="local-admin-note">Beheerders kunnen lokaal inloggen met de opgeslagen Home Hub-gegevens.</p>
+<section><h2 id="settings-title">Aanmelden voor beheer</h2><button id="close-settings" type="button">Sluiten</button></section>
 <form id="settings-form" method="post">
-<label>Home Hub-gebruiker<br><input id="settings-user" autocomplete="username" required style="width:100%"></label>
-<label>Home Hub-wachtwoord<br><input id="settings-password" type="password" autocomplete="current-password" required style="width:100%"></label>
+<label>Gebruikersnaam<br><input id="settings-user" autocomplete="username" required style="width:100%"></label>
+<label>Wachtwoord<br><input id="settings-password" type="password" autocomplete="current-password" required style="width:100%"></label>
 <button id="settings-submit">Inloggen</button>
 <p id="settings-feedback" role="status"></p>
 </form>
-</dialog>
-<dialog id="users-dialog">
-<h2>Gebruikersbeheer</h2>
-<p id="users-list"></p>
-<form id="users-form">
-<label>Gebruikersnaam <input name="user" required pattern="[A-Za-z0-9._-]{1,48}"></label>
-<label>Wachtwoord <input name="password" type="password" minlength="12" maxlength="256" autocomplete="new-password"></label>
-<button name="action" value="save">Opslaan</button>
-<button name="action" value="delete" formnovalidate>Toegang intrekken</button>
-</form>
-<p id="users-feedback" role="status"></p>
-<form method="dialog"><button>Sluiten</button></form>
 </dialog>
 <dialog id="gallery-viewer" aria-label="Passagefoto">
 <section><time id="viewer-date"></time><button id="close-viewer" autofocus>Sluiten</button></section>
@@ -176,6 +159,8 @@ body.locked > :not(#settings-login),#close-settings,#open-settings{display:none!
 <canvas id="video-canvas" width="800" height="600" aria-label="Klik voor meetpunten A en B"></canvas>
 <p id="video-points">Meetpunten: nog niet gekozen.</p>
 <label>Afstand A–B (meter) <input id="video-meters" type="number" min="0.1" max="200" step="0.1" required></label>
+<button id="video-save-calibration" type="button">Meetpunten en afstand bewaren voor dit kanaal</button>
+<p id="video-calibration-note" role="status">Stel A, B en de afstand één keer per vaste camera in.</p>
 <label>Opnametijd eerste videobeeld (tijdzone van deze computer) <input id="video-start" type="datetime-local" step="1" required style="width:auto"></label>
 <label>Camerakanaal <input id="video-channel" type="number" min="1" max="64" value="1" required></label>
 <label><input id="video-merge" type="checkbox" style="width:auto"> Bestaande passages aanvullen (zelfde kanaal/richting, maximaal 0,5 seconde en vergelijkbare snelheid). Alleen gebruiken bij exact ingestelde opnametijd.</label>
@@ -185,18 +170,24 @@ body.locked > :not(#settings-login),#close-settings,#open-settings{display:none!
 <progress id="video-progress" max="100" value="0" style="width:100%"></progress>
 <p id="video-result" role="status" aria-live="polite">Nog geen video verwerkt.</p>
 </details>
-<footer>De QNAP bewaart per passage een JPEG. De snelheid is indicatief.</footer>
+<footer>De QNAP bewaart per passage een JPEG. De snelheid is indicatief.<br>GitHub-versie onbekend</footer>
 <script>
 const $ = id => document.getElementById(id)
 const canvas = $('screen'), ctx = canvas.getContext('2d')
 const personalKey = location.hash.slice(1) || sessionStorage.getItem('access')
-const key = sessionStorage.getItem('viewer-session') || personalKey || sessionStorage.getItem('settings-session')
+const key = personalKey || sessionStorage.getItem('settings-session')
+let isAdmin = false
 if (personalKey) {
     sessionStorage.setItem('access', personalKey)
     history.replaceState(null, '', '/')
 }
+const githubButton = document.createElement('button')
+githubButton.textContent = 'Site bijwerken vanaf GitHub'
+githubButton.hidden = true
+document.querySelector('header').append(githubButton)
+githubButton.onclick = async () => { githubButton.disabled = true; try { await api('/github-update', {}); alert('GitHub-update gestart.') } catch (error) { alert('Update mislukt: HTTP ' + error.status) } finally { githubButton.disabled = false } }
 const api = (path, body) => fetch(path, {
-    headers: key ? {'X-Key': key} : {}, cache: 'no-store', signal: AbortSignal.timeout(4500),
+    headers: {...(key ? {'X-Key': key} : {})}, cache: 'no-store', signal: AbortSignal.timeout(4500),
     ...(body === undefined ? {} : {method: 'POST', body: JSON.stringify(body)})
 }).then(response => {
     if (!response.ok) {
@@ -417,7 +408,7 @@ async function galleryCard(name) {
         $('photo-learn').checked = false
         $('photo-vehicle').value = vehicle
         $('photo-feedback').textContent = ''
-        editor.hidden = !key || !$('photo-color').options.length
+        editor.hidden = !isAdmin || !$('photo-color').options.length
         viewer.showModal()
     }
     row.append(button)
@@ -762,7 +753,7 @@ async function loadMeasurements() {
             remove.textContent = 'Verwijder'
             remove.setAttribute('aria-label', 'Verwijder meting van ' + date)
             remove.onclick = async () => {
-                if (!key) {
+                if (!isAdmin) {
                     measurementsDialog.close()
                     settingsDialog.showModal()
                     return
@@ -819,64 +810,30 @@ $('logout').onclick = async () => {
         location.replace('/')
     }
 }
-$('settings-form').hidden = $('local-admin-note').hidden = location.protocol === 'https:'
-$('viewer-login').onsubmit = async event => {
-    event.preventDefault()
-    try {
-        const {session} = await (await api('/gebruikers/login', Object.fromEntries(new FormData(event.currentTarget)))).json()
-        sessionStorage.setItem('viewer-session', session)
-        location.replace('/')
-    } catch (error) {
-        $('viewer-feedback').textContent = error.status === 429 ? 'Te veel pogingen. Probeer het over een minuut.' : 'Inloggen mislukt.'
-    }
-}
-async function manageUsers(body) {
-    try {
-        const {users} = await (await api('/gebruikers', body)).json()
-        $('users-list').textContent = users.length ? users.join(', ') : 'Er zijn nog geen kijkaccounts.'
-        $('users-feedback').textContent = ''
-        return true
-    } catch {
-        $('users-feedback').textContent = 'De wijziging is mislukt. Gebruik een wachtwoord van minimaal 12 tekens.'
-        return false
-    }
-}
-$('users-form').onsubmit = async event => {
-    event.preventDefault()
-    const form = event.currentTarget
-    if (await manageUsers({...Object.fromEntries(new FormData(form)), action: event.submitter.value})) form.reset()
-}
 async function startSite() {
-    if (!key) {
-        settingsDialog.oncancel = event => event.preventDefault()
-        settingsDialog.showModal()
-        return
-    }
     let role
     try { role = await (await api('/sessie')).json() }
     catch {
         sessionStorage.removeItem('access')
         sessionStorage.removeItem('settings-session')
         sessionStorage.removeItem('viewer-session')
-        location.replace('/')
+        document.body.classList.remove('locked')
+        document.body.classList.add('gallery-only')
+        $('filter-count').textContent = 'Server niet bereikbaar. Vernieuw de pagina.'
         return
     }
-    if (role.admin) {
+    isAdmin = role.admin === true
+    githubButton.hidden = !isAdmin
+    document.body.classList.toggle('gallery-only', !isAdmin)
+    $('open-settings').hidden = location.protocol === 'https:'
+    if (isAdmin) {
+        await loadVideoCalibration()
         videoStatusLoop()
-        const button = document.createElement('button')
-        button.textContent = 'Gebruikersbeheer'
-        button.onclick = () => {
-            $('users-dialog').showModal()
-            manageUsers({})
-        }
-        $('logout').before(button)
-    } else {
-        document.body.classList.add('gallery-only')
+        statusLoop()
+        previewLoop()
     }
     document.body.classList.remove('locked')
     draw()
-    statusLoop()
-    previewLoop()
     archiveLoop()
     updatePhotoStats()
     setInterval(updatePhotoStats, 30000)
@@ -904,9 +861,28 @@ function takeVideoFrame() {
 }
 $('video-file').onchange = () => {
     if (videoURL) URL.revokeObjectURL(videoURL)
-    videoPoints = []; videoImage = null; drawVideoPoints()
+    videoImage = null; drawVideoPoints()
     const file = $('video-file').files[0]
     if (file) { videoURL = URL.createObjectURL(file); $('video-preview').src = videoURL }
+}
+async function loadVideoCalibration() {
+    const selected = $('video-channel').value
+    try {
+        const profiles = await (await api('/video-calibration')).json()
+        if ($('video-channel').value !== selected) return
+        const profile = profiles[selected]
+        videoPoints = profile ? profile.points : []
+        $('video-meters').value = profile ? profile.meters : ''
+        drawVideoPoints()
+        $('video-calibration-note').textContent = profile ? 'Opgeslagen kalibratie geladen voor kanaal ' + selected + '. Alleen aanpassen als de camerahoek of uitsnede verandert.' : 'Nog geen kalibratie voor dit kanaal. Stel A, B en de afstand één keer in.'
+    } catch { $('video-calibration-note').textContent = 'Kalibratie laden mislukt. Probeer het kanaal opnieuw te kiezen.' }
+}
+$('video-channel').onchange = loadVideoCalibration
+$('video-save-calibration').onclick = async () => {
+    try {
+        await api('/video-calibration', {channel:Number($('video-channel').value), points:videoPoints, meters:Number($('video-meters').value)})
+        $('video-calibration-note').textContent = 'Kalibratie opgeslagen op de server voor kanaal ' + $('video-channel').value + '.'
+    } catch { $('video-calibration-note').textContent = 'Opslaan mislukt. Controleer kanaal, meetpunten en afstand.' }
 }
 $('video-preview').onloadeddata = takeVideoFrame
 $('video-preview').onerror = () => { $('video-result').textContent = 'De browser kan deze video niet tonen. Gebruik een lokaal geconverteerde MP4 met behoud van de oorspronkelijke timing.' }

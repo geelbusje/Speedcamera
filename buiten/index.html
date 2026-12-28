@@ -1,0 +1,120 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'">
+<title>Straatmeter · Winkeldeurbel</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;max-width:1280px;padding:3vw;background:#0b141a;color:#ecf4f6;font:16px/1.5 system-ui}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{margin-bottom:26px}small,b{font: bold 12px monospace;letter-spacing:1.6px;color:#67ebca}h1,h2,p{margin:6px 0 15px}h1{font-size:30px;letter-spacing:-1px}h2{font-size:19px}main{display:grid;grid-template-columns:2.2fr 1fr;gap:20px}article,aside,details{background:#12212b;border:1px solid #293e49;border-radius:18px;padding:22px}canvas{width:100%;display:block;border-radius:10px;touch-action:none;cursor:crosshair;margin-bottom:16px}button,input{font:inherit;border:0;border-radius:9px;padding:12px;background:#253c4a;color:white}button,summary{cursor:pointer}button:hover{filter:brightness(1.2)}#link{background:#67ebca;color:#002820;font-weight:bold}input{width:110px}strong{font-size:clamp(48px,6vw,82px);letter-spacing:-4px}p,footer,span{color:#abc0cb;font-size:14px}li{padding:10px 0;border-top:1px solid #304451;list-style:none;font:15px monospace;white-space:pre}ul{padding:0}details,footer{margin-top:20px}summary{font-weight:bold}label{display:block;margin:12px 0}#status{color:#ffcb86} @media(max-width:850px){main{grid-template-columns:1fr}article,aside{padding:14px}}
+</style>
+<header><div><small>▰ ▰ ▰　STRAATMETER</small><h1 id="camera">Winkeldeurbel</h1></div><button id="link">Livebeeld starten</button></header>
+<main><article><canvas id="screen" width="800" height="600"></canvas>
+<section><span id="status">Beeld ophalen…</span><button id="stop">Stoppen</button></section>
+</article><aside><small>LAATSTE PASSAGE</small><div><strong id="value">—</strong> <span id="unit">sec</span></div>
+<p id="info">Wacht op beweging langs beide lijnen.</p>
+<label>Afstand A–B in meters<br><input type="number" min="0.1" max="200" step="any" value="15" id="meters" placeholder="—"></label>
+<p id="note">Vul de werkelijke afstand in voor km/u.</p>
+<h2>Recente passages</h2><ul id="rows"></ul><button id="clear">Lijst wissen</button></aside></main>
+<details open><summary>Meetlijnen instellen</summary>
+<p>1. Houd de pagina zichtbaar voor de snelheidsmeting.</p><p>2. Sleep A en B naar twee bekende punten op dezelfde rijstrook. Zet beide korte lijnen op wielhoogte, zo ver mogelijk uit elkaar. Gebruik bij voorkeur een recht stuk midden in beeld. Laat de weg even leeg tijdens het instellen.</p>
+<p>3. Bij het verslepen wordt de afstand geschat op basis van 20 m beeldbreedte. De groothoeklens en rijstrook beïnvloeden de uitkomst. Meet de afstand langs de rijrichting tussen de punten en vul die hierboven in. Controleer de lijnen opnieuw na zoomen of een andere venstergrootte. Wijzigingen starten een nieuwe meetreeks.</p>
+<button id="reset">Lijnen terugzetten</button></details>
+<footer>Alleen kijken · Meting in deze browser<p>Indicatieve meting van beweging. Ook fietsers, schaduwen, koplampen en overlappende voertuigen kunnen meetellen.</p></footer>
+<script>
+const $=id=>document.getElementById(id), c=$('screen'),ctx=c.getContext('2d',{willReadFrequently:true})
+let stream,drag=-1,points,history=[],last=0,ready=0,previous=null,active=[],pending=null,shape=''
+function estimate(){ $("meters").value=(Math.abs(points[1][0]-points[0][0])/40).toFixed(2) }
+function defaults(){points=[[70,336],[723,371]]}
+defaults()
+function clearAll(){
+ history=[]; $('rows').replaceChildren();$('value').textContent='—';$('unit').textContent=distance()?'km/u':'sec'
+ $('info').textContent='Wacht op beweging langs beide lijnen.'
+ $('note').textContent=distance()?'Geschatte snelheid over '+distance()+' m.':'Vul de werkelijke afstand in voor km/u.'
+ previous=null;pending=null;ready=0;active=[false,false];last=0
+}
+function distance(){return $('meters').validity.valid?+$('meters').value:0}
+function record(dt,i){
+ const n=distance(), speed=n?Math.round(n*3.6/dt):dt.toFixed(2),dir=i?'A → B':'B → A'
+ $('value').textContent=speed;$('info').textContent=dir+'  ·  '+dt.toFixed(2)+' sec'
+ history.unshift(new Date().toLocaleTimeString('nl-NL')+'  '+dir+'  '+speed+' '+$('unit').textContent)
+ history.length=Math.min(6,history.length)
+ $('rows').replaceChildren(...history.map(x=>{let l=document.createElement('li');l.textContent=x;return l}))
+}
+function eventAt(i,t){
+ if(pending&&pending.i!==i){
+ let dt=t-pending.t;pending=null
+ if(dt>=.12&&dt<=6)record(dt,i)
+ }else pending={i,t}
+}
+function detect(samples,t){
+ if(!previous||t-last>.32||t<=last){previous=samples.map(a=>Float32Array.from(a));ready=t+.9;active=[false,false];pending=null}
+ last=t
+ const next=samples.map((a,i)=>{
+ let count=0,b=previous[i]
+ for(let j=0;j<a.length;j+=4){
+ const diff=Math.abs(a[j]-b[j])+Math.abs(a[j+1]-b[j+1])+Math.abs(a[j+2]-b[j+2])
+ if(diff>84)count++
+ for(let k=j;k<j+3;k++)b[k]+=(a[k]-b[k])*(t<ready?.18:.009)
+ }
+ return count>a.length/4*(active[i]?.16:.35)
+ })
+ if(next.every((x,i)=>x&&!active[i]))pending=null
+ else if(t>=ready)next.forEach((x,i)=>{if(x&&!active[i])eventAt(i,t)})
+ active=next
+}
+function lines(){
+ points.forEach(([x,y],i)=>{
+ ctx.fillStyle=active[i]?'#ffbf57':'#63ffcf';ctx.fillRect(x-2,y-22,4,44)
+ ctx.beginPath();ctx.arc(x,y-38,15,0,Math.PI*2);ctx.fill()
+ ctx.fillStyle='#061820';ctx.font='bold 17px system-ui';ctx.textAlign='center';ctx.fillText('AB'[i],x,y-32)
+ })
+}
+function idle(){
+ ctx.fillStyle='#09141c';ctx.fillRect(0,0,800,600)
+ ctx.strokeStyle='#1b303a';ctx.beginPath()
+ for(let i=0;i<800;i+=40){ctx.moveTo(i,0);ctx.lineTo(i,600);ctx.moveTo(0,i);ctx.lineTo(800,i)}ctx.stroke()
+ ctx.textAlign='center';ctx.fillStyle='#d2e7ec';ctx.font='bold 24px system-ui';ctx.fillText('Verbind het livebeeld',400,240)
+ ctx.font='17px system-ui';ctx.fillText('Wachten op verbinding',400,275);lines()
+}
+
+let timer,seq=0
+function stop(){
+ seq++;clearTimeout(timer);stream=false;idle();$('status').textContent='Weergave gestopt · De NAS blijft verbonden'
+}
+async function poll(id){
+ if(id!==seq)return
+ try{
+ const r=await fetch('/beeld',{cache:'no-store',signal:AbortSignal.timeout(3000)})
+ if(!r.ok)throw Error('Geen toegang tot het beeld')
+ if(id!==seq)return
+ if(r.headers.get('X-Channel')!=='1'||r.headers.get('X-Saved')!=='1'||r.headers.get('Content-Type')!=='image/jpeg')throw Error('Winkeldeurbel is niet beschikbaar')
+ const t=Number(r.headers.get('X-Time'))
+ const img=await createImageBitmap(await r.blob())
+ if(id!==seq){img.close();return}
+ ctx.drawImage(img,0,0);img.close()
+ if(drag<0&&t!==last)detect(points.map(([x,y])=>ctx.getImageData(x-4,y-22,8,44).data),t)
+ lines();$('status').textContent=drag>=0?'Lijn verplaatsen':t<ready?'Achtergrond bepalen…':'●  Live via Winkeldeurbel · '+(distance()?'Snelheid schatten':'Passeertijd meten')
+ }catch(e){
+ if(id!==seq)return
+idle();previous=null;$('status').textContent=e.name==='Error'?e.message:'Geen verbinding met de NAS'
+ timer=setTimeout(()=>poll(id),1200);return
+ }
+ timer=setTimeout(()=>poll(id),32)
+}
+$('link').onclick=()=>{
+ stop();stream=true;clearAll();poll(seq)
+}
+$('stop').onclick=stop;$('clear').onclick=clearAll;$('meters').oninput=clearAll
+$('reset').onclick=()=>{defaults();estimate();clearAll();if(!stream)idle()}
+function pos(e){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*800/r.width,(e.clientY-r.top)*600/r.height]}
+c.onpointerdown=e=>{
+ const [x,y]=pos(e);drag=points.findIndex(([a,b])=>Math.abs(x-a)<35&&y>b-60&&y<b+35)
+ if(drag>=0)c.setPointerCapture(e.pointerId)
+}
+c.onpointermove=e=>{
+ if(drag<0)return
+ let [x,y]=pos(e);points[drag]=[Math.max(20,Math.min(780,x)),Math.max(55,Math.min(575,y))]
+ if(!stream)idle()
+}
+c.onlostpointercapture=()=>{drag=-1;estimate();clearAll();if(!stream)idle()}
+clearAll();idle()
+$('link').click()
+</script></html>
+

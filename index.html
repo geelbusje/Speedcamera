@@ -1,7 +1,144 @@
-<!doctype html><html lang="nl"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'self';style-src 'unsafe-inline';script-src 'unsafe-inline';connect-src 'self'"><title>Speedcamera - Slimmer zicht op de straat</title>
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'">
+<title>Straatmeter · Home Hub</title>
 <style>
-:root{--ink:#07111d;--muted:#8da0b5;--line:#203248;--red:#e5484d;--orange:#ff9d66}*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:var(--ink);color:#f4f7fb;font:15px/1.6 Inter,system-ui,sans-serif}a{color:inherit;text-decoration:none}.shell{min-height:100vh;display:grid;grid-template-columns:235px 1fr}.side{border-right:1px solid var(--line);padding:28px 20px;display:flex;flex-direction:column;position:sticky;top:0;height:100vh}.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:19px}.mark{width:34px;height:34px;border-radius:11px;background:linear-gradient(135deg,var(--red),var(--orange));display:grid;place-items:center}.eyebrow{font-size:10px;letter-spacing:.18em;text-transform:uppercase;color:var(--orange);font-weight:800}.nav{margin-top:52px;display:grid;gap:7px}.nav a{padding:11px 13px;border-radius:10px;color:var(--muted)}.nav a:hover,.nav a.active{background:#15263a;color:white}.nav a.active{border-left:3px solid var(--red);padding-left:10px}.side-foot{margin-top:auto;color:#687b90;font-size:12px}.online{display:flex;align-items:center;gap:7px;margin-top:12px}.dot{width:8px;height:8px;background:#48d597;border-radius:50%}.content{max-width:1380px;width:100%;margin:auto;padding:28px 5vw 60px}.top{display:flex;justify-content:space-between;margin-bottom:64px}.crumb{color:var(--muted);font-size:13px}.top-actions,.hero-buttons{display:flex;gap:10px}.ghost,.primary{border:1px solid var(--line);border-radius:10px;padding:10px 15px;background:transparent;color:#fff;font:inherit;cursor:pointer}.primary{background:var(--red);border-color:var(--red);font-weight:700}.hero{display:grid;grid-template-columns:1.15fr .85fr;gap:7vw;align-items:center}.hero h1{font-size:clamp(42px,6.3vw,92px);line-height:.96;letter-spacing:-.075em;margin:15px 0 27px}.hero h1 span{color:var(--orange)}.lead{color:var(--muted);font-size:18px;max-width:550px}.hero-buttons{margin-top:30px;flex-wrap:wrap}.panel{position:relative;background:linear-gradient(145deg,#172b43,#0d1b2b);border:1px solid #2b4562;border-radius:24px;padding:24px;min-height:330px;overflow:hidden}.panel-head{display:flex;justify-content:space-between;color:var(--muted);font-size:12px}.pulse{color:#55dda4}.chart{height:170px;margin:34px 0 18px;display:flex;align-items:end;gap:9px}.bar{flex:1;background:linear-gradient(#ff9d66,#e5484d);border-radius:6px 6px 2px 2px}.metric{display:flex;justify-content:space-between;align-items:end}.metric strong{font-size:39px;letter-spacing:-.06em}.metric small{color:var(--muted)}.section{margin-top:105px}.section-title{display:flex;justify-content:space-between;align-items:end;gap:20px;margin-bottom:22px}.section h2{font-size:31px;letter-spacing:-.05em;margin:5px 0}.section-title p{color:var(--muted);max-width:460px}.cards{display:grid;grid-template-columns:repeat(3,1fr);gap:16px}.card{background:#0d1b2b;border:1px solid var(--line);border-radius:18px;padding:23px;min-height:180px}.number{color:var(--orange);font-weight:800}.card h3{margin:20px 0 7px;font-size:18px}.card p{color:var(--muted);margin:0}.update{margin-top:80px;background:linear-gradient(110deg,#5d2028,#1b2639 70%);border:1px solid #78363c;border-radius:20px;padding:28px;display:flex;justify-content:space-between;align-items:center;gap:20px}.update h2{margin:0 0 4px;font-size:24px}.update p{color:#d2a7a5;margin:0}.status{color:#ffd2af;font-size:13px;min-height:20px;margin-top:7px}.footer{border-top:1px solid var(--line);margin-top:70px;padding-top:20px;color:#687b90;font-size:12px;display:flex;justify-content:space-between}@media(max-width:850px){.shell{display:block}.side{height:auto;position:static;border-right:0;border-bottom:1px solid var(--line);padding:16px 20px}.nav{display:flex;overflow:auto;margin:18px 0 0}.nav a{white-space:nowrap}.side-foot{display:none}.content{padding:23px 20px 40px}.top{margin-bottom:40px}.crumb{display:none}.hero{grid-template-columns:1fr;gap:35px}.hero h1{font-size:clamp(48px,14vw,75px)}.panel{min-height:280px}.cards{grid-template-columns:1fr}.section{margin-top:72px}.update{display:block}.update .primary{margin-top:18px}.footer{display:block}}
-</style></head><body><div class="shell"><aside class="side"><a class="brand" href="#home"><span class="mark">S</span> Speedcamera</a><nav class="nav" aria-label="Hoofdnavigatie"><a class="active" href="#home">Overzicht</a><a href="#metingen">Metingen</a><a href="#werking">Hoe het werkt</a><a href="#instellingen">Instellingen</a></nav><div class="side-foot">Lokale straatanalyse<div class="online"><i class="dot"></i> Systeem gereed</div></div></aside><main class="content" id="home"><header class="top"><div class="crumb">HOME / OVERZICHT</div><div class="top-actions"><button class="ghost" onclick="document.querySelector('#werking').scrollIntoView()">Documentatie</button><button class="primary" onclick="document.querySelector('#instellingen').scrollIntoView()">Instellen</button></div></header><section class="hero"><div><div class="eyebrow">Slimmer kijken. Beter begrijpen.</div><h1>Zicht op wat er <span>echt</span> gebeurt.</h1><p class="lead">Speedcamera maakt van een gewone camera een helder dashboard voor verkeersbewegingen, snelheid en patronen in jouw straat.</p><div class="hero-buttons"><a class="primary" href="#metingen">Bekijk metingen ?</a><a class="ghost" href="#werking">Ontdek de werking</a></div></div><div class="panel"><div class="panel-head"><span>LIVE ANALYSE / KANAAL 01</span><span class="pulse">? ACTIEF</span></div><div class="chart"><i class="bar" style="height:34%"></i><i class="bar" style="height:48%"></i><i class="bar" style="height:30%"></i><i class="bar" style="height:67%"></i><i class="bar" style="height:55%"></i><i class="bar" style="height:88%"></i><i class="bar" style="height:62%"></i><i class="bar" style="height:75%"></i></div><div class="metric"><div><small>Gemiddelde snelheid</small><br><strong>34 <small>km/u</small></strong></div><div style="text-align:right"><small>Vandaag</small><br><strong style="font-size:24px">128</strong><br><small>passages</small></div></div></div></section><section class="section" id="metingen"><div class="section-title"><div><div class="eyebrow">In ??n oogopslag</div><h2>De straat, helder in beeld.</h2></div><p>Een compact overzicht van de belangrijkste signalen. Rustig, lokaal en zonder onnodige complexiteit.</p></div><div class="cards"><article class="card"><span class="number">01 / DATA</span><h3>Lokale metingen</h3><p>Bekijk passages en snelheden direct op je eigen netwerk. Jouw gegevens blijven dichtbij.</p></article><article class="card"><span class="number">02 / INZICHT</span><h3>Patronen herkennen</h3><p>Zie wanneer het drukker wordt en ontdek terugkerende bewegingen in de straat.</p></article><article class="card"><span class="number">03 / CONTROLE</span><h3>Zelf instellen</h3><p>Stel meetlijnen, kanalen en afstand eenvoudig in op een scherm dat overal werkt.</p></article></div></section><section class="section" id="werking"><div class="section-title"><div><div class="eyebrow">Voorbeeld intro</div><h2>Van beeld naar inzicht.</h2></div><p>De software kijkt naar beweging tussen twee ingestelde punten en vertaalt dat naar een overzichtelijke meting.</p></div></section><section class="update" id="instellingen"><div><h2>Alles bijgewerkt?</h2><p>Haal de nieuwste versie op uit GitHub wanneer jij klaar bent.</p><div class="status" id="status"></div></div><button class="primary" id="update">Bijwerken vanaf GitHub</button></section><footer class="footer"><span>Speedcamera ? lokale verwerking</span><span>Versie 1.0 ? klaar voor gebruik</span></footer></main></div><script>document.getElementById('update').onclick=async()=>{const b=document.getElementById('update'),s=document.getElementById('status');b.disabled=true;s.textContent='Bijwerken gestart.';try{const r=await fetch('/github-update',{method:'POST'});const j=await r.json();s.textContent=j.message||'Bijwerken voltooid.'}catch(e){s.textContent='Bijwerken mislukt. Controleer de verbinding.'}finally{b.disabled=false}}</script></body></html>
+*{box-sizing:border-box}body{margin:auto;max-width:1280px;padding:3vw;background:#0b141a;color:#ecf4f6;font:16px/1.5 system-ui}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{margin-bottom:26px}small,b{font: bold 12px monospace;letter-spacing:1.6px;color:#67ebca}h1,h2,p{margin:6px 0 15px}h1{font-size:30px;letter-spacing:-1px}h2{font-size:19px}main{display:grid;grid-template-columns:2.2fr 1fr;gap:20px}article,aside,details{background:#12212b;border:1px solid #293e49;border-radius:18px;padding:22px}canvas{width:100%;display:block;border-radius:10px;touch-action:none;cursor:crosshair;margin-bottom:16px}button,input{font:inherit;border:0;border-radius:9px;padding:12px;background:#253c4a;color:white}button,summary{cursor:pointer}button:hover{filter:brightness(1.2)}#link{background:#67ebca;color:#002820;font-weight:bold}input{width:110px}strong{font-size:clamp(48px,6vw,82px);letter-spacing:-4px}p,footer,span{color:#abc0cb;font-size:14px}li{padding:10px 0;border-top:1px solid #304451;list-style:none;font:15px monospace;white-space:pre}ul{padding:0}details,footer{margin-top:20px}summary{font-weight:bold}label{display:block;margin:12px 0}#status{color:#ffcb86} @media(max-width:850px){main{grid-template-columns:1fr}article,aside{padding:14px}}
+</style>
+<header><div><small>▰ ▰ ▰　STRAATMETER</small><h1 id="camera">Home Hub</h1></div><button id="link">Livebeeld starten</button></header>
+<section style="margin-bottom:20px"><label>Kanaal <select id="ch" style="padding:10px;font:inherit;border-radius:8px"></select></label><button id="save" disabled>Bewaar als Winkeldeurbel</button><span id="hint">Kies het kanaal met de straat.</span></section>
+<main><article><canvas id="screen" width="800" height="600"></canvas>
+<section><span id="status">Start Straatmeter via Start.cmd</span><button id="stop">Stoppen</button></section>
+</article><aside><small>LAATSTE PASSAGE</small><div><strong id="value">—</strong> <span id="unit">sec</span></div>
+<p id="info">Wacht op beweging langs beide lijnen.</p>
+<label>Afstand A–B in meters<br><input type="number" min="0.1" max="200" step="any" value="15" id="meters" placeholder="—"></label>
+<p id="note">Vul de werkelijke afstand in voor km/u.</p>
+<h2>Recente passages</h2><ul id="rows"></ul><button id="clear">Lijst wissen</button></aside></main>
+<details open><summary>Meetlijnen instellen</summary>
+<p>1. Open Start.cmd en vul de gegevens van de Home Hub in. Controleer of Winkeldeurbel in beeld is. Laat de lokale speler en de website open.</p><p>2. Sleep A en B naar twee bekende punten op dezelfde rijstrook. Zet beide korte lijnen op wielhoogte, zo ver mogelijk uit elkaar. Gebruik bij voorkeur een recht stuk midden in beeld. Laat de weg even leeg tijdens het instellen.</p>
+<p>3. Bij het verslepen wordt de afstand geschat op basis van 20 m beeldbreedte. De groothoeklens en rijstrook beïnvloeden de uitkomst. Meet de afstand langs de rijrichting tussen de punten en vul die hierboven in. Controleer de lijnen opnieuw na zoomen of een andere venstergrootte. Wijzigingen starten een nieuwe meetreeks.</p>
+<button id="reset">Lijnen terugzetten</button></details>
+<footer>Lokale verwerking · Geen opnames of uploads<p>Indicatieve meting van beweging. Ook fietsers, schaduwen, koplampen en overlappende voertuigen kunnen meetellen.</p></footer>
+<script>
+const $=id=>document.getElementById(id), c=$('screen'),ctx=c.getContext('2d',{willReadFrequently:true})
+let stream,drag=-1,points,history=[],last=0,ready=0,previous=null,active=[],pending=null,shape=''
+function estimate(){ $("meters").value=(Math.abs(points[1][0]-points[0][0])/40).toFixed(2) }
+function defaults(){points=[[70,336],[723,371]]}
+defaults()
+function clearAll(){
+ history=[]; $('rows').replaceChildren();$('value').textContent='—';$('unit').textContent=distance()?'km/u':'sec'
+ $('info').textContent='Wacht op beweging langs beide lijnen.'
+ $('note').textContent=distance()?'Geschatte snelheid over '+distance()+' m.':'Vul de werkelijke afstand in voor km/u.'
+ previous=null;pending=null;ready=0;active=[false,false];last=0
+}
+function distance(){return $('meters').validity.valid?+$('meters').value:0}
+function record(dt,i){
+ const n=distance(), speed=n?Math.round(n*3.6/dt):dt.toFixed(2),dir=i?'A → B':'B → A'
+ $('value').textContent=speed;$('info').textContent=dir+'  ·  '+dt.toFixed(2)+' sec'
+ history.unshift(new Date().toLocaleTimeString('nl-NL')+'  '+dir+'  '+speed+' '+$('unit').textContent)
+ history.length=Math.min(6,history.length)
+ $('rows').replaceChildren(...history.map(x=>{let l=document.createElement('li');l.textContent=x;return l}))
+}
+function eventAt(i,t){
+ if(pending&&pending.i!==i){
+ let dt=t-pending.t;pending=null
+ if(dt>=.12&&dt<=6)record(dt,i)
+ }else pending={i,t}
+}
+function detect(samples,t){
+ if(!previous||t-last>.32||t<=last){previous=samples.map(a=>Float32Array.from(a));ready=t+.9;active=[false,false];pending=null}
+ last=t
+ const next=samples.map((a,i)=>{
+ let count=0,b=previous[i]
+ for(let j=0;j<a.length;j+=4){
+ const diff=Math.abs(a[j]-b[j])+Math.abs(a[j+1]-b[j+1])+Math.abs(a[j+2]-b[j+2])
+ if(diff>84)count++
+ for(let k=j;k<j+3;k++)b[k]+=(a[k]-b[k])*(t<ready?.18:.009)
+ }
+ return count>a.length/4*(active[i]?.16:.35)
+ })
+ if(next.every((x,i)=>x&&!active[i]))pending=null
+ else if(t>=ready)next.forEach((x,i)=>{if(x&&!active[i])eventAt(i,t)})
+ active=next
+}
+function lines(){
+ points.forEach(([x,y],i)=>{
+ ctx.fillStyle=active[i]?'#ffbf57':'#63ffcf';ctx.fillRect(x-2,y-22,4,44)
+ ctx.beginPath();ctx.arc(x,y-38,15,0,Math.PI*2);ctx.fill()
+ ctx.fillStyle='#061820';ctx.font='bold 17px system-ui';ctx.textAlign='center';ctx.fillText('AB'[i],x,y-32)
+ })
+}
+function idle(){
+ ctx.fillStyle='#09141c';ctx.fillRect(0,0,800,600)
+ ctx.strokeStyle='#1b303a';ctx.beginPath()
+ for(let i=0;i<800;i+=40){ctx.moveTo(i,0);ctx.lineTo(i,600);ctx.moveTo(0,i);ctx.lineTo(800,i)}ctx.stroke()
+ ctx.textAlign='center';ctx.fillStyle='#d2e7ec';ctx.font='bold 24px system-ui';ctx.fillText('Verbind het livebeeld',400,240)
+ ctx.font='17px system-ui';ctx.fillText('Open Start.cmd en verbind met de Hub',400,275);lines()
+}
 
-
+const key=location.hash.slice(1)
+for(let n=1;n<=64;n++)$('ch').add(new Option(n,n))
+let currentChannel=''
+async function changeChannel(save){
+ const ch=$('ch').value
+ stop();clearAll();$('save').disabled=true;$('ch').disabled=true
+ try{
+ const r=await fetch(save?'/bewaar':'/kanaal/'+ch,{method:'POST',headers:{'X-Key':key,'X-Channel':ch}})
+ if(!r.ok)throw Error()
+ $('link').click()
+ }catch{$('status').textContent='Start de nieuwe speler via Start.cmd en verbind opnieuw.'}
+ finally{$('ch').disabled=false}
+}
+$('ch').onchange=()=>changeChannel(false)
+$('save').onclick=()=>changeChannel(true)
+let timer,seq=0
+function stop(){
+ seq++;clearTimeout(timer);stream=false;idle();$('status').textContent='Weergave gestopt · Sluit de speler om de Hub te ontkoppelen'
+}
+async function poll(id){
+ if(id!==seq)return
+ try{
+ const r=await fetch('/beeld',{headers:{'X-Key':key},cache:'no-store',signal:AbortSignal.timeout(3000)})
+ if(!r.ok)throw Error('Open de site via Start.cmd')
+ if(id!==seq)return
+ const ch=r.headers.get('X-Channel')
+ if(!ch)throw Error('Oude speler. Open Start.cmd en verbind opnieuw.')
+ if(currentChannel!==ch){currentChannel=ch;clearAll();$('ch').value=ch}
+ const saved=ch===r.headers.get('X-Saved')
+ $('camera').textContent=(saved?'Winkeldeurbel':'Home Hub')+' · '+ch
+ $('hint').textContent=saved?'Kanaal opgeslagen op deze pc.':'Kies het kanaal met de straat.'
+ if(!r.headers.get('Content-Type').startsWith('image/'))throw Error(await r.text())
+ const t=Number(r.headers.get('X-Time'))
+ const img=await createImageBitmap(await r.blob())
+ if(id!==seq){img.close();return}
+ $('save').disabled=saved
+ ctx.drawImage(img,0,0);img.close()
+ if(drag<0&&t!==last)detect(points.map(([x,y])=>ctx.getImageData(x-4,y-22,8,44).data),t)
+ lines();$('status').textContent=drag>=0?'Lijn verplaatsen':t<ready?'Achtergrond bepalen…':'●  Live via Home Hub · '+(distance()?'Snelheid schatten':'Passeertijd meten')
+ }catch(e){
+ if(id!==seq)return
+ $('save').disabled=true;idle();previous=null;$('status').textContent=e.name==='Error'?e.message:'Geen verbinding met lokale speler'
+ timer=setTimeout(()=>poll(id),1200);return
+ }
+ timer=setTimeout(()=>poll(id),32)
+}
+$('link').onclick=()=>{
+ if(!key||location.hostname!=='127.0.0.1'){$('status').textContent='Dubbelklik op Start.cmd in de map Straatmeter';return}
+ stop();stream=true;clearAll();poll(seq)
+}
+$('stop').onclick=stop;$('clear').onclick=clearAll;$('meters').oninput=clearAll
+$('reset').onclick=()=>{defaults();estimate();clearAll();if(!stream)idle()}
+function pos(e){const r=c.getBoundingClientRect();return [(e.clientX-r.left)*800/r.width,(e.clientY-r.top)*600/r.height]}
+c.onpointerdown=e=>{
+ const [x,y]=pos(e);drag=points.findIndex(([a,b])=>Math.abs(x-a)<35&&y>b-60&&y<b+35)
+ if(drag>=0)c.setPointerCapture(e.pointerId)
+}
+c.onpointermove=e=>{
+ if(drag<0)return
+ let [x,y]=pos(e);points[drag]=[Math.max(20,Math.min(780,x)),Math.max(55,Math.min(575,y))]
+ if(!stream)idle()
+}
+c.onlostpointercapture=()=>{drag=-1;estimate();clearAll();if(!stream)idle()}
+clearAll();idle()
+if(key)$('link').click()
+</script></html>
 

@@ -11,6 +11,18 @@ import nas
 
 
 class Connection(unittest.TestCase):
+    def test_silent_hub_after_dhcp_change(self):
+        new = "192.168.68.211"
+        seen = set()
+        with patch.object(hub, "hints", return_value=["192.168.68.106"]), patch.object(
+            hub, "announce_devices", side_effect=OSError
+        ), patch.object(hub, "neighbors", side_effect=lambda mac: [new] if new in seen else []), patch.object(
+            socket, "socket"
+        ) as udp, patch.object(socket, "create_connection") as connect, patch.object(hub.time, "sleep"):
+            udp.return_value.__enter__.return_value.sendto.side_effect = lambda data, dest: seen.add(dest[0])
+            self.assertEqual(hub.discover_hub("HANOHUB", "paired", hub.IPv4Network("192.168.68.0/24")), new)
+            connect.assert_called_once_with((new, 554), timeout=1.5)
+
     def test_address_change_without_dns(self):
         with patch.dict(hub.os.environ, HUB_VERIFY_MAC="1"), patch.object(
             hub, "neighbors", side_effect=[["192.168.68.101"]]*2 + [["192.168.68.111"]]*2
@@ -77,7 +89,9 @@ class Connection(unittest.TestCase):
             self.assertIn("opslag:/data",data)
             self.assertEqual("network_mode: host" in data,host)
             self.assertEqual("ports:" in data,not host)
-            self.assertIn(f'HUB_VERIFY_MAC: "{int(host)}"',data)
+            self.assertIn('HUB_VERIFY_MAC: "1"',data)
+            self.assertEqual("/proc/1/net/arp:/run/qnap-arp:ro" in data, not host)
+            self.assertIn('HUB_HINT: "192.168.68.104"',data)
             source = zlib.decompress(base64.b64decode(re.search(r"[A-Za-z0-9+/=]{500,}",data)[0]))
             compile(source,filename,"exec")
             self.assertNotIn(b"192.168.68.102",source)
