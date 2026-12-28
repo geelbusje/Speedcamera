@@ -9,7 +9,8 @@ import os
 import threading
 
 ROOT = Path(os.environ.get("SITE_DIR", "/site"))
-ARCHIVE = "https://codeload.github.com/geelbusje/Speedcamera/zip/refs/heads/main"
+API = "https://api.github.com/repos/geelbusje/Speedcamera/commits/main"
+ARCHIVE = "https://codeload.github.com/geelbusje/Speedcamera/zip/"
 UPDATE_LOCK = threading.Lock()
 MAX_ARCHIVE = 20 * 1024 * 1024
 
@@ -34,7 +35,10 @@ class Handler(SimpleHTTPRequestHandler):
         if not UPDATE_LOCK.acquire(blocking=False):
             return self.reply(409, {"message": "Er loopt al een update."})
         try:
-            request = Request(ARCHIVE, headers={"User-Agent": "Speedcamera-QNAP/2"})
+            headers = {"User-Agent": "Speedcamera-QNAP/2"}
+            with urlopen(Request(API, headers=headers), timeout=20) as response:
+                commit = json.load(response)["sha"]
+            request = Request(ARCHIVE + commit, headers=headers)
             with urlopen(request, timeout=45) as response:
                 payload = response.read(MAX_ARCHIVE + 1)
             if len(payload) > MAX_ARCHIVE:
@@ -46,7 +50,6 @@ class Handler(SimpleHTTPRequestHandler):
                 page = archive.read(name)
                 if not page.lower().startswith(b"<!doctype html>"):
                     raise ValueError("Ongeldige website in GitHub-archief")
-                commit = name.split("/", 1)[0].removeprefix("Speedcamera-")
             ROOT.mkdir(parents=True, exist_ok=True)
             temporary = ROOT / "index.html.update"
             temporary.write_bytes(page)
