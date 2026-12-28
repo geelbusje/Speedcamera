@@ -1346,6 +1346,53 @@ def site_version(root):
         return "onbekend"
 
 
+def watch_video_folder():
+    configured_folder = os.environ.get("VIDEO_FOLDER", "").strip()
+    if not configured_folder:
+        return
+    folder = Path(configured_folder).expanduser()
+    extensions = {".mp4", ".mkv", ".avi", ".mov", ".ts", ".m4v"}
+    stable = {}
+    completed = set()
+    while True:
+        try:
+            if not folder.is_dir():
+                video_import.update(folder=str(folder), folder_error="Videomap niet bereikbaar")
+                time.sleep(15)
+                continue
+            video_import.update(folder=str(folder), folder_error=None)
+            for path in sorted(folder.glob("**/*")):
+                if path.suffix.lower() not in extensions or not path.is_file():
+                    continue
+                stat = path.stat()
+                key = str(path.resolve())
+                previous = stable.get(key)
+                current = (stat.st_size, stat.st_mtime_ns)
+                if previous != current:
+                    stable[key] = current
+                    completed.discard(key)
+                    continue
+                if key in completed:
+                    continue
+                try:
+                    preview = ROOT / "clean-site" / "sample.jpg"
+                    if not preview.exists():
+                        preview.parent.mkdir(parents=True, exist_ok=True)
+                        with path.open("rb") as video_file, av.open(video_file) as sample:
+                            frame = next(sample.decode(video=0))
+                            frame.reformat(width=800, height=600, format="rgb24").to_image().save(preview)
+                    if video_import.import_path(path, channel=int(os.environ.get("VIDEO_CHANNEL", "1"))):
+                        completed.add(key)
+                except Exception as error:
+                    print(f"Video uit map niet verwerkt ({path.name}): {error}", file=sys.stderr)
+                    video_import.update(folder_error=f"{path.name}: {error}")
+            time.sleep(max(5, int(os.environ.get("VIDEO_SCAN_SECONDS", "15"))))
+        except Exception as error:
+            print(f"Videoscanner tijdelijk niet beschikbaar: {error}", file=sys.stderr)
+            video_import.update(folder_error=str(error))
+            time.sleep(15)
+
+
 def main():
     global PAGE, av, Image, ImageDraw, ImageFont, ImageFilter, ImageOps, photos, settings, archive, recognition
     global saved, channel_now, revision, latest, message, worker
@@ -1378,6 +1425,8 @@ def main():
     photos.mkdir(exist_ok=True)
     archive = open_archive()
     video_import = VideoImport(sys.modules[__name__])
+    if os.environ.get("VIDEO_FOLDER"):
+        threading.Thread(target=watch_video_folder, daemon=True).start()
     threading.Thread(target=process_captures, daemon=True).start()
     threading.Thread(target=archive_maintenance, daemon=True).start()
     settings = load_json(ROOT / "metingen.json", {})
@@ -1388,6 +1437,10 @@ def main():
         if not saved and len(settings) == 1:
             saved = int(next(iter(settings)))
     channel_now = saved or 1
+    if os.environ.get("VIDEO_WORKER_ONLY") == "1":
+        print("Videoscanner gestart; site draait in afzonderlijke container.", flush=True)
+        threading.Event().wait()
+        return
     if recognition is not None:
         training_points = settings.get(str(channel_now), {}).get("points", DEFAULT_POINTS)
         threading.Thread(target=train_archive, args=(training_points,), daemon=True).start()
