@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 """Build the standalone QNAP Container Station application."""
 import ast
 import base64
