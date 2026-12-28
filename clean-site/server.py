@@ -4,6 +4,8 @@ from pathlib import Path
 from urllib.request import Request, urlopen
 import json
 import os
+import sqlite3
+import sys
 import threading
 
 ROOT = Path(os.environ.get("SITE_DIR", "/site"))
@@ -18,12 +20,53 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def do_GET(self):
+        if self.path == "/calibration":
+            path = Path("/data/metingen.json")
+            values = json.loads(path.read_text()) if path.exists() else {}
+            return self.reply(200, {"points": values.get("1", {}).get("points"), "meters": 11.6,
+                                    "preview": (ROOT / "sample.jpg").is_file()})
+        if self.path == "/measurements":
+            database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
+            if not database.is_file():
+                return self.reply(200, {"measurements": [], "message": "Nog geen metingen beschikbaar."})
+            try:
+                with sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5) as connection:
+                    rows = connection.execute(
+                        "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
+                    ).fetchall()
+                return self.reply(200, {"measurements": [
+                    {"time": row[0][:15], "speed": row[1], "direction": row[2]} for row in rows
+                ]})
+            except sqlite3.Error as error:
+                return self.reply(503, {"measurements": [], "message": str(error)})
         if self.path == "/version":
             path = ROOT / "version.json"
             return self.reply(200, json.loads(path.read_text()) if path.exists() else {"commit": "onbekend"})
         return super().do_GET()
 
     def do_POST(self):
+        if self.path == "/calibration":
+            if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
+                return self.send_error(403)
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size < 1024:
+                    raise ValueError("Ongeldige invoer")
+                points = json.loads(self.rfile.read(size))["points"]
+                if (len(points) != 2 or any(len(point) != 2 for point in points)
+                        or any(type(value) is not int or not 20 <= value <= (780 if index == 0 else 575)
+                               for point in points for index, value in enumerate(point))
+                        or abs(points[0][0] - points[1][0]) < 20):
+                    raise ValueError("Kies twee meetpunten op de rijbaan")
+                path = Path("/data/metingen.json")
+                values = json.loads(path.read_text()) if path.exists() else {}
+                values["1"] = {"points": points, "meters": 11.6}
+                temporary = path.with_suffix(".json.tmp")
+                temporary.write_text(json.dumps(values), encoding="utf-8")
+                os.replace(temporary, path)
+                return self.reply(200, {"message": "Meetpunten opgeslagen: A-B = 11,6 meter."})
+            except (ValueError, KeyError, TypeError, OSError) as error:
+                return self.reply(400, {"message": str(error)})
         if self.path != "/github-update":
             return self.send_error(404)
         origin = self.headers.get("Origin")
@@ -51,7 +94,9 @@ class Handler(SimpleHTTPRequestHandler):
                 temporary.write_bytes(content)
                 os.replace(temporary, ROOT / name)
             (ROOT / "version.json").write_text(json.dumps({"commit": commit}), encoding="utf-8")
-            return self.reply(200, {"message": "Website bijgewerkt vanaf GitHub.", "commit": commit})
+            self.reply(200, {"message": "Website bijgewerkt vanaf GitHub.", "commit": commit})
+            threading.Timer(1, lambda: os.execv(sys.executable, [sys.executable, str(ROOT / "server.py")])).start()
+            return
         except Exception as error:
             return self.reply(502, {"message": f"Update mislukt: {error}"})
         finally:
@@ -69,3 +114,4 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
+
