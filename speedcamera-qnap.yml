@@ -1,0 +1,30 @@
+services:
+  speedcamera:
+    image: python:3.12-slim
+    restart: unless-stopped
+    ports:
+      - "8765:8765"
+    volumes:
+      - speedcamera_data:/data
+      - /share/Public/FTP-HomeHub:/video-source:ro
+    environment:
+      PYTHONUNBUFFERED: "1"
+      PYTHONDONTWRITEBYTECODE: "1"
+      VIDEO_FOLDER: /video-source
+      VIDEO_CHANNEL: "1"
+      VIDEO_SCAN_SECONDS: "15"
+      BIND_ADDRESS: 0.0.0.0
+    command:
+      - sh
+      - -c
+      - >-
+        apt-get update && apt-get install -y --no-install-recommends libgl1 libglib2.0-0
+        && pip install --no-cache-dir numpy Pillow av opencv-python-headless
+        && wget -qO /tmp/straatmeter-pakket.txt
+        https://raw.githubusercontent.com/geelbusje/Speedcamera/main/straatmeter-pakket.txt
+        && python -c "import base64,zlib; exec(zlib.decompress(base64.b64decode(open('/tmp/straatmeter-pakket.txt').read())))"
+    security_opt:
+      - no-new-privileges:true
+volumes:
+  speedcamera_data:
+
