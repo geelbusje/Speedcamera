@@ -1,4 +1,3 @@
-Attempting to perform the InitializeDefaultDrives operation on the 'FileSystem' provider failed.
 """Local video ingestion. No network calls, downloads or real-time frame dropping."""
 import hashlib
 import json
