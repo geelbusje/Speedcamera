@@ -2,17 +2,15 @@
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from pathlib import Path
 from urllib.request import Request, urlopen
-from zipfile import ZipFile
-import io
 import json
 import os
 import threading
 
 ROOT = Path(os.environ.get("SITE_DIR", "/site"))
 API = "https://api.github.com/repos/geelbusje/Speedcamera/commits/main"
-ARCHIVE = "https://codeload.github.com/geelbusje/Speedcamera/zip/"
+RAW = "https://raw.githubusercontent.com/geelbusje/Speedcamera/"
 UPDATE_LOCK = threading.Lock()
-MAX_ARCHIVE = 20 * 1024 * 1024
+MAX_FILE = 1024 * 1024
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -38,20 +36,15 @@ class Handler(SimpleHTTPRequestHandler):
             headers = {"User-Agent": "Speedcamera-QNAP/2"}
             with urlopen(Request(API, headers=headers), timeout=20) as response:
                 commit = json.load(response)["sha"]
-            request = Request(ARCHIVE + commit, headers=headers)
-            with urlopen(request, timeout=45) as response:
-                payload = response.read(MAX_ARCHIVE + 1)
-            if len(payload) > MAX_ARCHIVE:
-                raise ValueError("GitHub-archief is te groot")
-            with ZipFile(io.BytesIO(payload)) as archive:
-                names = {file: next((n for n in archive.namelist() if n.endswith("/clean-site/" + file)), None)
-                         for file in ("index.html", "app.js", "server.py")}
-                if not all(names.values()):
-                    raise ValueError("Sitebestanden ontbreken op GitHub")
-                files = {file: archive.read(path) for file, path in names.items()}
-                page = files["index.html"]
-                if not page.lower().startswith(b"<!doctype html>"):
-                    raise ValueError("Ongeldige website in GitHub-archief")
+            files = {}
+            for name in ("index.html", "app.js", "server.py"):
+                request = Request(f"{RAW}{commit}/clean-site/{name}", headers=headers)
+                with urlopen(request, timeout=30) as response:
+                    files[name] = response.read(MAX_FILE + 1)
+                if len(files[name]) > MAX_FILE:
+                    raise ValueError(name + " is te groot")
+            if not files["index.html"].lower().startswith(b"<!doctype html>"):
+                raise ValueError("Ongeldige website op GitHub")
             ROOT.mkdir(parents=True, exist_ok=True)
             for name, content in files.items():
                 temporary = ROOT / (name + ".update")
