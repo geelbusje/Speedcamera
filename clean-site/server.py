@@ -9,8 +9,9 @@ import shutil
 import re
 import sys
 import threading
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 from contextlib import closing
+from functools import lru_cache
 import math
 from zoneinfo import ZoneInfo
 
@@ -32,6 +33,7 @@ MAX_FILE = 1024 * 1024
 
 GALLERY_PAGE_SIZE = 40
 DIRECTIONS = ("Afferden uit", "Afferden in", "Onbekend")
+WEEKDAYS = ("maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag")
 DIRECTION_RANK = "CASE m.direction WHEN 'A-B' THEN 0 WHEN 'B-A' THEN 1 ELSE 2 END"
 DIRECTION_LABEL = "CASE m.direction WHEN 'A-B' THEN 'Afferden uit' WHEN 'B-A' THEN 'Afferden in' ELSE 'Onbekend' END"
 GALLERY_ORDERS = {
@@ -69,6 +71,15 @@ def date_filters(query, name):
     return clauses, values
 
 
+@lru_cache(maxsize=4096)
+def measurement_weekday(hour):
+    try:
+        stamp = datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc)
+        return WEEKDAYS[stamp.astimezone(ZoneInfo("Europe/Amsterdam")).weekday()]
+    except (ValueError, TypeError):
+        return None
+
+
 def gallery_filters(query):
     """Build a parameterized filter for read-only gallery queries."""
     clauses, values = date_filters(query, "p.name")
@@ -101,6 +112,13 @@ def gallery_filters(query):
                 clauses.append(f"coalesce(nullif({column}, ''), 'Onbekend') = ?")
                 values.append(raw)
 
+    weekday = value("weekday").lower()
+    if weekday:
+        if weekday not in WEEKDAYS:
+            raise ValueError("Kies een geldige weekdag.")
+        clauses.append("measurement_weekday(substr(p.name,1,11)) = ?")
+        values.append(weekday)
+
     search = value("q")
     if len(search) > 100:
         raise ValueError("De zoektekst mag maximaal 100 tekens bevatten.")
@@ -110,6 +128,10 @@ def gallery_filters(query):
               "coalesce(m.direction, 'Onbekend') || ' ' || (" + DIRECTION_LABEL +
               ") || ' ' || coalesce(p.vehicle, 'Onbekend') || ' ' || coalesce(p.color, 'Onbekend')")
     for term in search.lower().split():
+        if term in WEEKDAYS:
+            clauses.append("measurement_weekday(substr(p.name,1,11)) = ?")
+            values.append(term)
+            continue
         if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", term):
             clauses.append("substr(measurement_time(p.name), 12, ?) = ?")
             values.extend((len(term), term))
@@ -130,6 +152,7 @@ def gallery_page(db, query, page):
     if order is None:
         raise ValueError("Kies een geldige sortering.")
     db.create_function("measurement_time", 1, measurement_time, deterministic=True)
+    db.create_function("measurement_weekday", 1, measurement_weekday, deterministic=True)
     source = " FROM photo p LEFT JOIN measurement m ON m.name=p.name"
     # Keep the count and page on the same short read snapshot; no writes or
     # photo filesystem scans, so the WAL video scanner can keep recording.
@@ -216,6 +239,146 @@ def traffic_statistics(db, query):
     }
 
 
+TIMELINE_WINDOWS = {"hour": 1, "day": 14, "week": 12, "month": 12, "year": 10}
+TIMELINE_DIRECTIONS = {"all": None, "out": "A-B", "in": "B-A"}
+TIMELINE_MAX_POINTS = 186
+
+
+def timeline_day(raw):
+    if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+        raise ValueError("Kies een geldige datum.")
+    return date.fromisoformat(raw)
+
+
+def timeline_floor(day, unit):
+    if unit == "week":
+        return day - timedelta(days=day.weekday())
+    if unit == "month":
+        return day.replace(day=1)
+    if unit == "year":
+        return day.replace(month=1, day=1)
+    return day
+
+
+def timeline_shift(day, unit, count):
+    if unit == "week":
+        return day + timedelta(weeks=count)
+    if unit == "month":
+        year, month = divmod(day.year * 12 + day.month - 1 + count, 12)
+        return date(year, month + 1, 1)
+    if unit == "year":
+        return date(day.year + count, 1, 1)
+    return day + timedelta(days=count)
+
+
+def speed_timeline(db, query):
+    """Read only the requested range; sum individual speeds before averaging.
+
+    UTC-hour grouping preserves the two distinct hours on the autumn DST day.
+    Wider buckets use Dutch calendar dates and ISO weeks (Monday–Sunday).
+    """
+    def value(key, default=""):
+        return query.get(key, [default])[0]
+
+    unit = value("unit", "hour")
+    direction = value("direction", "all")
+    if unit not in TIMELINE_WINDOWS or direction not in TIMELINE_DIRECTIONS:
+        raise ValueError("Ongeldige tijdschaal of rijrichting.")
+    local = ZoneInfo("Europe/Amsterdam")
+    start_raw, end_raw = value("from"), value("to")
+    custom = bool(start_raw or end_raw)
+    if custom:
+        if not (start_raw and end_raw):
+            raise ValueError("Kies zowel de begin- als einddatum.")
+        start, last = timeline_day(start_raw), timeline_day(end_raw)
+        if last < start:
+            raise ValueError("De einddatum ligt voor de begindatum.")
+        end = last + timedelta(days=1)
+    else:
+        raw = value("anchor")
+        if raw:
+            anchor = timeline_day(raw)
+        else:
+            latest = db.execute("SELECT name FROM measurement ORDER BY name DESC LIMIT 1").fetchone()
+            try:
+                anchor = datetime.strptime(latest[0][:15], "%Y%m%dT%H%M%S").replace(
+                    tzinfo=timezone.utc).astimezone(local).date()
+            except (TypeError, ValueError, IndexError):
+                anchor = datetime.now(local).date()
+        size = TIMELINE_WINDOWS[unit]
+        end = timeline_shift(timeline_floor(anchor, unit), unit, 1)
+        start = timeline_shift(end, unit, -size)
+        last = end - timedelta(days=1)
+
+    start_utc = datetime.combine(start, datetime.min.time(), local).astimezone(timezone.utc)
+    end_utc = datetime.combine(end, datetime.min.time(), local).astimezone(timezone.utc)
+    buckets = {}
+    if unit == "hour":
+        point_count = int((end_utc - start_utc).total_seconds() // 3600)
+        if point_count > TIMELINE_MAX_POINTS:
+            raise ValueError("Kies een kortere periode of een grovere tijdschaal (maximaal 186 meetpunten).")
+        for i in range(point_count):
+            key = start_utc + timedelta(hours=i)
+            when = key.astimezone(local)
+            label = when.strftime("%H:%M" if start == last else "%d-%m %H:%M")
+            # Include the offset/TZ on ambiguous autumn hours.
+            detail = when.strftime("%d-%m-%Y %H:%M %Z")
+            buckets[key] = {"label": label, "detail": detail, "anchor": when.date().isoformat(),
+                            "count": 0, "sum": 0}
+    else:
+        key = timeline_floor(start, unit)
+        while key < end:
+            if len(buckets) >= TIMELINE_MAX_POINTS:
+                raise ValueError("Kies een kortere periode of een grovere tijdschaal (maximaal 186 meetpunten).")
+            after = timeline_shift(key, unit, 1)
+            lo, hi = max(start, key), min(last, after - timedelta(days=1))
+            if unit == "week":
+                iso = key.isocalendar()
+                label = f"W{iso.week:02d} · {iso.year}"
+            else:
+                label = key.strftime({"day": "%d-%m-%Y", "month": "%m/%Y", "year": "%Y"}[unit])
+            detail = lo.strftime("%d-%m-%Y")
+            if hi != lo:
+                detail += " t/m " + hi.strftime("%d-%m-%Y")
+            # Zoom into the middle of the visible bucket, not a date outside it.
+            focus = lo + timedelta(days=(hi - lo).days // 2)
+            buckets[key] = {"label": label, "detail": detail, "anchor": focus.isoformat(),
+                            "count": 0, "sum": 0}
+            key = after
+
+    params = [start_utc.strftime("%Y%m%dT%H%M%S"), end_utc.strftime("%Y%m%dT%H%M%S")]
+    where = "name >= ? AND name < ? AND speed IS NOT NULL"
+    if TIMELINE_DIRECTIONS[direction]:
+        where += " AND direction = ?"
+        params.append(TIMELINE_DIRECTIONS[direction])
+    for hour, count, subtotal in db.execute(
+            "SELECT substr(name,1,11), count(speed), sum(speed) FROM measurement WHERE " +
+            where + " GROUP BY 1", params):
+        try:
+            utc_hour = datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc)
+            key = utc_hour if unit == "hour" else timeline_floor(utc_hour.astimezone(local).date(), unit)
+        except (ValueError, TypeError):
+            continue
+        if key in buckets:
+            buckets[key]["count"] += count
+            buckets[key]["sum"] += subtotal or 0
+    points = []
+    for row in buckets.values():
+        subtotal = row.pop("sum")
+        row["average"] = subtotal / row["count"] if row["count"] else None
+        points.append(row)
+    result = {"unit": unit, "direction": direction, "from": start.isoformat(), "to": last.isoformat(),
+              "points": points, "custom": custom}
+    if custom:
+        span = end - start
+        result.update(previous={"from": (start-span).isoformat(), "to": (last-span).isoformat()},
+                      next={"from": (start+span).isoformat(), "to": (last+span).isoformat()})
+    else:
+        result.update(previous={"anchor": (start-timedelta(days=1)).isoformat()},
+                      next={"anchor": (timeline_shift(end, unit, TIMELINE_WINDOWS[unit])-timedelta(days=1)).isoformat()})
+    return result
+
+
 def measurement_summary(db):
     count, average = db.execute("SELECT count(*), avg(speed) FROM measurement").fetchone()
     return {"count": count, "average": average}
@@ -227,21 +390,27 @@ class Handler(SimpleHTTPRequestHandler):
 
     def do_GET(self):
         route = urlsplit(self.path)
-        if route.path in ("/gallery", "/statistics"):
+        if route.path in ("/gallery", "/statistics", "/speed-timeline"):
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
+            query = parse_qs(route.query)
             if not database.is_file():
                 if route.path == "/gallery":
                     return self.reply(200, {"photos": [], "total": 0})
                 with closing(sqlite3.connect(":memory:")) as empty:
                     empty.execute("CREATE TABLE measurement(name TEXT, speed INTEGER, direction TEXT)")
-                    return self.reply(200, traffic_statistics(empty, {}))
+                    try:
+                        result = speed_timeline(empty, query) if route.path == "/speed-timeline" else traffic_statistics(empty, {})
+                        return self.reply(200, result)
+                    except (ValueError, OverflowError) as error:
+                        return self.reply(400, {"message": str(error)})
             try:
-                query = parse_qs(route.query)
                 page = max(0, min(1000000, int(query.get("page", ["0"])[0])))
                 with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
                     if route.path == "/gallery":
                         result = gallery_page(db, query, page)
                         return self.reply(200, result)
+                    if route.path == "/speed-timeline":
+                        return self.reply(200, speed_timeline(db, query))
                     return self.reply(200, traffic_statistics(db, query))
             except (ValueError, OverflowError) as error:
                 return self.reply(400, {"message": str(error)})

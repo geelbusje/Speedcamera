@@ -52,13 +52,20 @@ button.addEventListener('click', async () => {
 
 showVersion();
 
+const weekdayFormat = new Intl.DateTimeFormat('nl-NL', {weekday:'long', timeZone:'UTC'});
 function formatMeasurementTime(value) {
-  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(String(value ?? ''));
-  if (!match) return value || 'Tijd onbekend';
-  const [, year, month, day, hour, minute, second] = match;
-  const months = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
-  if (!months[Number(month) - 1]) return value;
-  return `${Number(day)} ${months[Number(month) - 1]} ${year} – ${hour}:${minute}:${second}`;
+  const text = String(value ?? '');
+  const local = /^(\d{2})-(\d{2})-(\d{4}) (\d{2}:\d{2}:\d{2})$/.exec(text);
+  const compact = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(text);
+  if (!local && !compact) return value || 'Tijd onbekend';
+  const [year, month, day, time] = local
+    ? [local[3], local[2], local[1], local[4]]
+    : [compact[1], compact[2], compact[3], compact.slice(4).join(':')];
+  // The server already converted the filename to Dutch time. Interpret just
+  // its calendar date here, independently of the visitor's device timezone.
+  const date = new Date(Date.UTC(Number(year), Number(month)-1, Number(day)));
+  if (date.getUTCDate() !== Number(day) || date.getUTCMonth() !== Number(month)-1) return text;
+  return weekdayFormat.format(date) + ' ' + day + '-' + month + '-' + year + ' ' + time;
 }
 
 function directionName(item) {
@@ -369,21 +376,39 @@ function directionBars(id, entries, unit = '') {
   byId(id).replaceChildren(...entries.map(([label,value]) =>
     barRow(label, [value], max, unit, chartColors[chartDirections.indexOf(label)] || 'unknown')));
 }
-let hourlySpeeds = [];
+const timelineUnits = ['hour','day','week','month','year'];
+const timelineLabels = {hour:'uur',day:'dag',week:'week',month:'maand',year:'jaar'};
 const hourDirection = byId('hour-speed-direction');
-function renderHourSpeeds() {
-  const box = byId('hour-speed-chart');
+const timelineBox = byId('hour-speed-chart');
+const timelineDates = byId('timeline-dates');
+const timelineButtons = [...document.querySelectorAll('[data-unit]')];
+let timelineUnit = 'hour', timelineWindow = {}, timelineData = null, timelineRequest = 0;
+let timelineController = null, timelineBusy = false, timelineDirty = false;
+
+function dateLabel(value) {
+  return value.split('-').reverse().join('-');
+}
+function updateTimelineControls() {
+  timelineButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.unit === timelineUnit)));
+  const index = timelineUnits.indexOf(timelineUnit);
+  byId('timeline-in').disabled = index === 0;
+  byId('timeline-out').disabled = index === timelineUnits.length - 1;
+  byId('timeline-prev').disabled = timelineBusy || !timelineData;
+  byId('timeline-next').disabled = timelineBusy || !timelineData;
+}
+function renderTimeline(data) {
   hideChartTooltip();
-  const direction = hourDirection.value;
-  const entries = hourlySpeeds.map(row => ({hour:row.hour, ...row[direction]}));
+  const entries = data.points;
   if (!entries.length) {
-    box.textContent = 'Geen uurgegevens beschikbaar.';
+    timelineBox.textContent = 'Geen tijdlijngegevens beschikbaar.';
     return;
   }
   const maximum = Math.max(20, ...entries.map(row => row.average || 0));
   const step = Math.max(5, Math.ceil(maximum / 20) * 5);
   const ceiling = step * 4;
   const inner = document.createElement('div'); inner.className = 'speed-profile-inner';
+  inner.style.minWidth = Math.max(300, 67 + entries.length * 22) + 'px';
+  inner.style.setProperty('--point-count', entries.length);
   const yAxis = document.createElement('div'); yAxis.className = 'speed-profile-y';
   for (let i = 4; i >= 0; i--) {
     const label = document.createElement('span');
@@ -391,41 +416,160 @@ function renderHourSpeeds() {
     yAxis.append(label);
   }
   const plot = document.createElement('div'); plot.className = 'speed-profile-plot';
-  plot.dataset.direction = direction;
+  plot.dataset.direction = data.direction;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
-  svg.setAttribute('viewBox','0 0 240 100'); svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('viewBox','0 0 ' + (entries.length * 10) + ' 100');
+  svg.setAttribute('preserveAspectRatio','none');
   svg.setAttribute('aria-hidden','true');
   const path = document.createElementNS(ns, 'path');
   let line = '', connected = false;
   const labels = document.createElement('div'); labels.className = 'speed-profile-x';
-  for (const row of entries) {
+  const stride = Math.max(1, Math.ceil(entries.length / 7));
+  entries.forEach((row, i) => {
     const slot = document.createElement('div'); slot.className = 'speed-profile-point';
-    const hour = String(row.hour).padStart(2,'0');
+    slot.dataset.anchor = row.anchor;
     const label = document.createElement('span');
-    label.textContent = row.hour % 4 === 0 || row.hour === 23 ? hour + ':00' : '';
+    const short = data.unit === 'day' ? row.label.slice(0,5) :
+      data.unit === 'week' ? row.label.split(' · ')[0] : row.label;
+    label.textContent = i % stride === 0 || (i === entries.length - 1 && i % stride >= Math.ceil(stride/2)) ? short : '';
     labels.append(label);
     if (row.average != null) {
       const y = 100 * (1 - row.average / ceiling);
-      line += (connected ? ' L ' : ' M ') + (row.hour * 10 + 5) + ' ' + y;
+      line += (connected ? ' L ' : ' M ') + (i * 10 + 5) + ' ' + y;
       connected = true;
       const dot = document.createElement('span'); dot.className = 'speed-profile-dot';
       dot.style.setProperty('--position', y + '%'); slot.append(dot);
     } else connected = false;
-    bindChartTooltip(slot, [hour + ':00–' + hour + ':59',
+    bindChartTooltip(slot, [row.detail,
       row.average == null ? 'Geen snelheidsmeting' : 'Gemiddelde snelheid: ' + numberFormat.format(row.average) + ' km/u',
-      'Aantal snelheidsmetingen: ' + numberFormat.format(row.count || 0)]);
+      'Aantal snelheidsmetingen: ' + numberFormat.format(row.count)]);
     plot.append(slot);
-  }
-  path.setAttribute('d',line); path.setAttribute('fill','none'); 
+  });
+  path.setAttribute('d',line); path.setAttribute('fill','none');
   path.setAttribute('stroke-width','2.5'); path.setAttribute('vector-effect','non-scaling-stroke');
   svg.append(path); plot.prepend(svg);
-  inner.append(yAxis,plot,labels); box.replaceChildren(inner);
+  inner.append(yAxis,plot,labels);
+  const scroll = timelineBox.scrollLeft;
+  timelineBox.replaceChildren(inner);
+  timelineBox.scrollLeft = scroll;
   byId('hour-speed-note').textContent = entries.some(row => row.average != null)
-    ? 'Wijs een uur aan of tik erop voor snelheid en aantal metingen. Lege uren hebben geen metingen.'
+    ? 'Wijs een meetpunt aan of tik erop. Ctrl + muiswiel of knijpen om te zoomen. Lege intervallen hebben geen metingen.'
     : 'Geen snelheidsmetingen voor deze richting en periode.';
 }
-hourDirection.addEventListener('change', renderHourSpeeds);
+
+async function loadTimeline(refresh = false) {
+  if (refresh && timelineBusy) return;
+  const request = ++timelineRequest;
+  if (timelineController) timelineController.abort();
+  timelineController = new AbortController();
+  timelineBusy = true;
+  updateTimelineControls();
+  const query = new URLSearchParams({unit:timelineUnit, direction:hourDirection.value, ...timelineWindow});
+  if (!refresh) {
+    hideChartTooltip();
+    byId('timeline-range').textContent = 'Periode laden…';
+    timelineBox.textContent = 'Tijdlijn laden…';
+  }
+  try {
+    const response = await fetch('/speed-timeline?' + query, {cache:'no-store',signal:timelineController.signal});
+    const data = await response.json();
+    if (request !== timelineRequest) return;
+    if (!response.ok) throw new Error(data.message || 'Tijdlijn tijdelijk niet beschikbaar.');
+    timelineData = data;
+    byId('timeline-range').textContent = dateLabel(data.from) + ' t/m ' + dateLabel(data.to) +
+      ' · gemiddelde per ' + timelineLabels[data.unit] + ' · Nederlandse tijd';
+    if (!timelineDirty) {
+      timelineDates.elements.from.value = data.from;
+      timelineDates.elements.to.value = data.to;
+    }
+    renderTimeline(data);
+  } catch (error) {
+    if (request !== timelineRequest || error.name === 'AbortError') return;
+    if (!refresh) {
+      timelineData = null;
+      timelineBox.textContent = error.message;
+      byId('timeline-range').textContent = 'Kies een andere periode of tijdschaal.';
+    }
+    byId('hour-speed-note').textContent = error.message;
+  } finally {
+    if (request === timelineRequest) { timelineBusy = false; updateTimelineControls(); }
+  }
+}
+
+function timelineFocus() {
+  if (!timelineData) return timelineWindow.anchor || timelineWindow.to;
+  const populated = timelineData.points.filter(row => row.count > 0);
+  return populated.length ? populated[populated.length-1].anchor : timelineData.to;
+}
+function selectTimelineUnit(unit, anchor) {
+  if (unit === timelineUnit || !timelineUnits.includes(unit)) return;
+  // Switching scale resets the explicit range, keeping the selected date in view.
+  const focus = anchor || (Object.keys(timelineWindow).length ? timelineFocus() : null);
+  timelineWindow = focus ? {anchor:focus} : {};
+  timelineUnit = unit;
+  timelineDirty = false;
+  timelineBox.scrollLeft = 0;
+  loadTimeline();
+}
+function zoomTimeline(delta, anchor) {
+  const index = Math.max(0,Math.min(timelineUnits.length-1,timelineUnits.indexOf(timelineUnit)+delta));
+  selectTimelineUnit(timelineUnits[index],anchor);
+}
+timelineButtons.forEach(button => button.addEventListener('click', () => selectTimelineUnit(button.dataset.unit)));
+byId('timeline-in').onclick = () => zoomTimeline(-1);
+byId('timeline-out').onclick = () => zoomTimeline(1);
+function moveTimeline(key) {
+  if (!timelineData || timelineBusy) return;
+  timelineWindow = {...timelineData[key]};
+  timelineDirty = false;
+  timelineBox.scrollLeft = 0;
+  loadTimeline();
+}
+byId('timeline-prev').onclick = () => moveTimeline('previous');
+byId('timeline-next').onclick = () => moveTimeline('next');
+byId('timeline-latest').onclick = () => {
+  timelineWindow = {}; timelineDirty = false; timelineBox.scrollLeft = 0; loadTimeline();
+};
+hourDirection.addEventListener('change', () => loadTimeline());
+timelineDates.addEventListener('input', () => {timelineDirty = true});
+timelineDates.addEventListener('submit', event => {
+  event.preventDefault();
+  timelineWindow = {from:timelineDates.elements.from.value,to:timelineDates.elements.to.value};
+  timelineDirty = false;
+  timelineBox.scrollLeft = 0;
+  loadTimeline();
+});
+let lastWheelZoom = 0;
+timelineBox.addEventListener('wheel', event => {
+  if (!event.ctrlKey && !event.metaKey) return;
+  event.preventDefault();
+  const now = performance.now();
+  if (now - lastWheelZoom < 400 || !event.deltaY) return;
+  lastWheelZoom = now;
+  const anchor = event.target.closest('.speed-profile-point')?.dataset.anchor;
+  zoomTimeline(event.deltaY > 0 ? 1 : -1, anchor);
+}, {passive:false});
+let pinch = null;
+const touchDistance = touches => Math.hypot(touches[0].clientX-touches[1].clientX, touches[0].clientY-touches[1].clientY);
+timelineBox.addEventListener('touchstart', event => {
+  if (event.touches.length === 2) {
+    pinch = {start: touchDistance(event.touches), ratio: 1,
+      anchor: event.target.closest('.speed-profile-point')?.dataset.anchor};
+  }
+}, {passive:true});
+timelineBox.addEventListener('touchmove', event => {
+  if (!pinch || event.touches.length !== 2) return;
+  event.preventDefault();
+  if (pinch.start > 0) pinch.ratio = touchDistance(event.touches) / pinch.start;
+}, {passive:false});
+timelineBox.addEventListener('touchend', event => {
+  if (!pinch || event.touches.length >= 2) return;
+  const gesture = pinch; pinch = null;
+  if (gesture.ratio > 1.22) zoomTimeline(-1, gesture.anchor);
+  else if (gesture.ratio < 0.82) zoomTimeline(1, gesture.anchor);
+});
+timelineBox.addEventListener('touchcancel', () => {pinch = null;});
 const statisticsForm = byId('statistics-filters');
 let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
 async function loadStatistics() {
@@ -446,8 +590,6 @@ async function loadStatistics() {
     }));
     hideChartTooltip();
     stackedBars('hour-chart', stats.hourBlocks || [], true);
-    hourlySpeeds = stats.hourSpeeds || [];
-    renderHourSpeeds();
     stackedBars('weekday-chart', stats.weekdays || []);
     stackedBars('band-chart', stats.speedBands || []);
     directionBars('direction-chart', stats.directions || []);
@@ -470,6 +612,6 @@ statisticsForm.addEventListener('reset', () => {
   statisticsQuery = new URLSearchParams();
   loadStatistics();
 });
-loadGallery(); loadStatistics();
-setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);
+loadGallery(); loadStatistics(); loadTimeline();
+setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); loadTimeline(true); }, 30000);
 

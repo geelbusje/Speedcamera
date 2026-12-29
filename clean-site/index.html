@@ -78,7 +78,7 @@
 .speed-profile{border-color:var(--panel-line);background:var(--panel)}
 .speed-profile-header{display:flex;align-items:start;gap:12px;justify-content:space-between;flex-wrap:wrap}
 .speed-profile-header select{font:inherit;font-size:.85rem;color:var(--text);background:var(--control);border:1px solid var(--control-line);border-radius:6px;padding:8px;max-width:100%}
-.speed-profile-scroll{overflow-x:auto;padding:8px 0 4px}
+.speed-profile-scroll{overflow-x:auto;padding:8px 0 4px;touch-action:pan-x pan-y;overscroll-behavior-x:contain}
 .speed-profile-inner{min-width:560px;display:grid;grid-template-columns:67px minmax(0,1fr);grid-template-rows:190px auto;gap:8px}
 .speed-profile-y{display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:var(--quiet);font-size:.74rem;line-height:1}
 .speed-profile-plot{position:relative;display:flex;isolation:isolate;border-bottom:1px solid var(--chart-axis);background:linear-gradient(to bottom,var(--chart-gridline) 1px,transparent 1px) 0 0/100% 25%}
@@ -86,7 +86,7 @@
 .speed-profile-point{position:relative;min-width:0;flex:1;cursor:help;touch-action:pan-x pan-y;border-radius:4px}
 .speed-profile-point:focus-visible,.speed-profile-point:hover{outline:2px solid var(--focus);outline-offset:-2px;background:var(--chart-hover)}
 .speed-profile-dot{position:absolute;left:50%;top:var(--position);width:9px;height:9px;border-radius:50%;background:var(--profile-color);border:2px solid var(--panel);transform:translate(-50%,-50%);box-shadow:0 0 5px var(--profile-color);pointer-events:none}
-.speed-profile-x{grid-column:2;display:grid;grid-template-columns:repeat(24,minmax(0,1fr));font-size:.72rem;color:var(--quiet);text-align:center}
+.speed-profile-x{grid-column:2;display:grid;grid-template-columns:repeat(var(--point-count,24),minmax(0,1fr));font-size:.72rem;color:var(--quiet);text-align:center}
 .speed-profile-x span{white-space:nowrap;display:flex;justify-content:center}
 .speed-profile-note{margin:8px 0 0;font-size:.76rem;color:var(--quiet)}
 @media(max-width:420px){.gallery-summary{gap:8px}.gallery-summary strong{font-size:clamp(1.2rem,6vw,1.8rem)}.gallery-summary span{font-size:.74rem}}
@@ -102,6 +102,20 @@
 .theme-switch button{font-size:.8rem;line-height:1.25;color:var(--muted);background:transparent;padding:9px 13px;border:1px solid transparent;border-radius:5px}
 .theme-switch button:hover{color:var(--text);background:var(--panel-alt)}
 .theme-switch button[aria-pressed="true"]{color:var(--accent-text);background:var(--panel-alt);border-color:var(--summary-line)}
+.timeline-controls{display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin:0 0 14px}
+.timeline-segments,.timeline-nav{display:flex;gap:4px;flex-wrap:wrap}
+.timeline-segments{background:var(--panel-alt);border:1px solid var(--line);border-radius:8px;padding:4px}
+.timeline-segments button,.timeline-nav button{background:var(--panel-alt);color:var(--text);border:1px solid var(--line);font-size:.82rem;padding:8px 12px;border-radius:5px}
+.timeline-segments button{background:transparent;border-color:transparent}
+.timeline-segments button[aria-pressed="true"]{background:var(--button);color:white;border-color:var(--button)}
+.timeline-nav button:hover,.timeline-segments button:not([aria-pressed="true"]):hover{background:var(--chart-track)}
+.timeline-nav button:disabled{opacity:.42}
+.timeline-dates{display:flex;gap:9px;align-items:end;flex-wrap:wrap;margin-bottom:12px}
+.timeline-dates label{display:grid;gap:4px;font-size:.78rem;color:var(--muted);flex:1;min-width:125px;max-width:230px}
+.timeline-dates input{font:inherit;font-size:16px;width:100%;min-width:0;background:var(--control);color:var(--text);border:1px solid var(--control-line);padding:7px;border-radius:6px}
+.timeline-dates button{font-size:.82rem;padding:9px 12px}
+.speed-profile-x span{font-variant-numeric:tabular-nums}
+@media(max-width:500px){.timeline-segments{width:100%;justify-content:space-between;gap:2px}.timeline-segments button{flex:1;padding:8px 5px}.timeline-nav button{padding:9px 13px}.timeline-dates label{max-width:none}.timeline-dates button{width:100%}}
 </style>
 </head>
 <body><main>
@@ -115,9 +129,10 @@
     </div>
     <p>Maximaal 40 foto's per pagina. Open een foto om door te bladeren.</p>
     <form id="gallery-filters" aria-label="Foto's zoeken en filteren">
-      <label class="search-field">Zoeken<input name="q" type="search" maxlength="100" placeholder="Datum, tijd, snelheid, type, kleur…"></label>
+      <label class="search-field">Zoeken<input name="q" type="search" maxlength="100" placeholder="Dag, datum, tijd, snelheid, type, kleur…"></label>
       <label>Vanaf datum<input name="from" type="date"></label>
       <label>Tot en met datum<input name="to" type="date"></label>
+      <label>Dag van de week<select name="weekday"><option value="">Alle dagen</option><option>Maandag</option><option>Dinsdag</option><option>Woensdag</option><option>Donderdag</option><option>Vrijdag</option><option>Zaterdag</option><option>Zondag</option></select></label>
       <label>Min. snelheid (km/u)<input name="min" type="number" min="0" max="99999" step="any" placeholder="Geen minimum"></label>
       <label>Max. snelheid (km/u)<input name="max" type="number" min="0" max="99999" step="any" placeholder="Geen maximum"></label>
       <label>Rijrichting<select name="direction"><option value="">Alle richtingen</option><option value="A-B">Afferden uit</option><option value="B-A">Afferden in</option><option>Onbekend</option></select></label>
@@ -149,9 +164,20 @@
     <div class="chart-grid">
       <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode.</p><div id="hour-chart" class="hour-groups"></div></article>
       <article class="wide speed-profile">
-        <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · 24 uur</h3><p class="chart-desc">Gemiddelde per uur van de dag binnen de gekozen periode (Nederlandse tijd).</p></div>
+        <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · Tijdlijn</h3><p class="chart-desc" id="timeline-range" aria-live="polite">Periode laden…</p></div>
         <label><select id="hour-speed-direction" aria-label="Rijrichting gemiddelde snelheid"><option value="all">Alle richtingen</option><option value="out">Afferden uit</option><option value="in">Afferden in</option></select></label></div>
-        <div id="hour-speed-chart" class="speed-profile-scroll"></div><p id="hour-speed-note" class="speed-profile-note">Wijs een uur aan of tik erop voor snelheid en aantal metingen.</p>
+        <div class="timeline-controls">
+          <div class="timeline-segments" role="group" aria-label="Tijdschaal">
+            <button type="button" data-unit="hour" aria-pressed="true">Uur</button><button type="button" data-unit="day" aria-pressed="false">Dag</button><button type="button" data-unit="week" aria-pressed="false">Week</button><button type="button" data-unit="month" aria-pressed="false">Maand</button><button type="button" data-unit="year" aria-pressed="false">Jaar</button>
+          </div>
+          <div class="timeline-nav" aria-label="Navigatie tijdlijn">
+            <button id="timeline-prev" type="button" aria-label="Vorige periode" disabled>‹</button><button id="timeline-next" type="button" aria-label="Volgende periode" disabled>›</button>
+            <button id="timeline-out" type="button" aria-label="Uitzoomen">−</button><button id="timeline-in" type="button" aria-label="Inzoomen" disabled>+</button>
+            <button id="timeline-latest" type="button">Laatste</button>
+          </div>
+        </div>
+        <form id="timeline-dates" class="timeline-dates" aria-label="Datumbereik tijdlijn"><label>Vanaf<input name="from" type="date" required></label><label>Tot en met<input name="to" type="date" required></label><button type="submit">Toon periode</button></form>
+        <div id="hour-speed-chart" class="speed-profile-scroll"></div><p id="hour-speed-note" class="speed-profile-note" role="status">Wijs een meetpunt aan of tik erop. Ctrl + muiswiel of knijpen om te zoomen.</p>
       </article>
       <article><h3>Voertuigen per dag van de week</h3><p class="chart-desc">Totaal per weekdag binnen de periode.</p><div id="weekday-chart"></div></article>
       <article><h3>Voertuigen per rijrichting</h3><p class="chart-desc">Aantal passages per richting.</p><div id="direction-chart"></div></article>
@@ -168,5 +194,5 @@
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
   <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
-</main><script src="/app.js?v=traffic7" defer></script></body></html>
+</main><script src="/app.js?v=traffic8" defer></script></body></html>
 

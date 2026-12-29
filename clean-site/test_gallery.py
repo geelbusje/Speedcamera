@@ -158,6 +158,87 @@ class GalleryTests(unittest.TestCase):
         self.assertEqual(len(empty['hourBlocks']), 24)
         self.assertEqual(len(empty['weekdays']), 7)
 
+    def timeline(self, **filters):
+        with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:
+            return server.speed_timeline(reader, {key: [str(value)] for key, value in filters.items()})
+
+    def test_weekday_filter_and_search_use_dutch_dates(self):
+        self.assertEqual(self.gallery(weekday='Dinsdag')['total'], 2)
+        self.assertEqual(self.gallery(q='dinsdag')['total'], 2)
+        self.assertEqual(self.gallery(weekday='Maandag')['total'], 1)
+        self.assertEqual(self.gallery(weekday='Dinsdag', direction='A-B')['total'], 1)
+        self.assertEqual(self.gallery(weekday='Dinsdag', **{'from':'2026-12-30','to':'2026-12-30'})['total'], 0)
+        self.add('20260701T220000', 18, 'Motorfiets', 'Zwart', 'B-A')
+        self.assertEqual(self.gallery(weekday='Donderdag')['total'], 1)
+        with self.assertRaises(ValueError):
+            self.gallery(weekday='not-a-day')
+
+    def test_timeline_default_and_navigation(self):
+        timeline = self.timeline()
+        self.assertEqual((timeline['from'], timeline['to']), ('2026-12-30','2026-12-30'))
+        self.assertEqual(len(timeline['points']), 24)
+        self.assertEqual(timeline['points'][0]['average'], 51)
+        self.assertIsNone(timeline['points'][1]['average'])
+        previous = self.timeline(**timeline['previous'])
+        self.assertEqual(previous['from'], '2026-12-29')
+        self.assertEqual(previous['points'][0]['average'], 42)
+        self.assertEqual(previous['points'][11]['average'], 28)
+        self.assertEqual(previous['points'][0]['count'], 1)
+        self.assertEqual(self.timeline(**previous['next'])['from'], '2026-12-30')
+
+    def test_timeline_bucket_means_direction_and_nulls(self):
+        self.add('20261229T100001', 70, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261229T100002', None, 'Motorfiets', 'Zwart', 'B-A')
+        self.writer.execute("INSERT INTO measurement VALUES ('20261229T100003000000Z-00000001.jpg', 10, 'A-B')")
+        self.writer.commit()
+        filters = {'from':'2026-12-29', 'to':'2026-12-29'}
+        points = self.timeline(unit='hour', **filters)['points']
+        self.assertEqual(points[11]['count'], 3)
+        self.assertEqual(points[11]['average'], 36)
+        for unit in ('day','week','month','year'):
+            entry = self.timeline(unit=unit, **filters)['points'][0]
+            self.assertEqual(entry['count'], 4)
+            self.assertEqual(entry['average'], 37.5)
+            entry = self.timeline(unit=unit, direction='in', **filters)['points'][0]
+            self.assertEqual(entry['count'], 2)
+            self.assertEqual(entry['average'], 49)
+        self.assertEqual(self.timeline(unit='day', direction='out', **filters)['points'][0]['average'], 26)
+
+    def test_timeline_iso_weeks_months_and_calendar_years(self):
+        self.add('20261231T230000', 80, 'Motorfiets', 'Zwart', 'B-A') # Jan 1 local
+        self.add('20270103T230000', 60, 'Motorfiets', 'Zwart', 'B-A') # Monday Jan 4
+        filters = {'from':'2026-12-28', 'to':'2027-01-05'}
+        week = self.timeline(unit='week', **filters)['points']
+        self.assertEqual([p['label'] for p in week], ['W53 · 2026', 'W01 · 2027'])
+        self.assertEqual([p['count'] for p in week], [5,1])
+        self.assertEqual(week[1]['average'], 60)
+        month = self.timeline(unit='month', **filters)['points']
+        self.assertEqual([p['label'] for p in month], ['12/2026','01/2027'])
+        year = self.timeline(unit='year', **filters)['points']
+        self.assertEqual([p['label'] for p in year], ['2026','2027'])
+        self.assertEqual(year[1]['average'], 70)
+        custom = self.timeline(unit='day', **filters)
+        self.assertEqual(custom['next'], {'from':'2027-01-06','to':'2027-01-14'})
+        self.assertEqual(custom['previous'], {'from':'2026-12-19','to':'2026-12-27'})
+
+    def test_timeline_dst_hours_are_chronological(self):
+        self.add('20261025T003000', 20, 'Motorfiets', 'Zwart', 'A-B')
+        self.add('20261025T013000', 40, 'Motorfiets', 'Zwart', 'B-A')
+        autumn = self.timeline(anchor='2026-10-25')['points']
+        self.assertEqual(len(autumn), 25)
+        self.assertEqual([p['average'] for p in autumn if p['label'] == '02:00'], [20,40])
+        self.assertNotEqual(autumn[2]['detail'], autumn[3]['detail'])
+        spring = self.timeline(anchor='2026-03-29')['points']
+        self.assertEqual(len(spring), 23)
+        self.assertNotIn('02:00', [p['label'] for p in spring])
+
+    def test_timeline_invalid_and_large_requests(self):
+        for filters in ({'unit':'minute'}, {'direction':'unknown'}, {'anchor':'garbage'},
+                        {'from':'2026-12-29'}, {'from':'2026-12-30','to':'2026-12-29'},
+                        {'unit':'hour','from':'2026-01-01','to':'2026-12-31'}):
+            with self.assertRaises(ValueError):
+                self.timeline(**filters)
+
     def test_invalid_ranges(self):
         for filters in ({'min': 55, 'max': 20}, {'min': 'nan'}, {'from': '2026-12-30', 'to': '2026-12-29'}):
             with self.assertRaises(ValueError):
