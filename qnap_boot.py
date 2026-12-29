@@ -21,10 +21,12 @@ def install():
             content = response.read(1024 * 1024 + 1)
         if not content or len(content) > 1024 * 1024:
             raise ValueError(f"GitHub-bestand ongeldig: {name}")
+        if name.endswith('.py'):
+            compile(content, name, 'exec')
         staged[name] = content
     APP.mkdir(parents=True, exist_ok=True)
     for name, content in staged.items():
-        temporary = APP / (name + ".update")
+        temporary = APP / (name + f".{os.getpid()}.update")
         temporary.write_bytes(content)
         os.replace(temporary, APP / name)
     (APP / "REVISION").write_text(commit, encoding="ascii")
@@ -37,6 +39,9 @@ if __name__ == "__main__":
         print("GitHub niet bereikbaar; bestaande installatie: " + str(error), flush=True)
         if not (APP / "nas.py").is_file():
             raise
+    for name in FILES:
+        if name.endswith(".py"):
+            compile((APP / name).read_bytes(), str(APP / name), "exec")
     subprocess.check_call([sys.executable, "-m", "pip", "install", "--no-cache-dir", "av==16.0.1", "numpy", "Pillow>=11.3,<13", "opencv-python-headless==4.12.0.88", "tzdata"])
     os.execv(sys.executable, [sys.executable, str(APP / "nas.py")])
 
