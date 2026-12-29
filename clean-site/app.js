@@ -145,14 +145,25 @@ loadCalibration().catch(error => { pointStatus.textContent = error.message; });
 const galleryGrid = document.querySelector('#gallery-grid');
 const viewer = document.querySelector('#photo-viewer');
 let galleryPage = 0, galleryItems = [], galleryTotal = 0, photoIndex = 0, galleryRequest = 0;
+let galleryFilters = new URLSearchParams(), galleryBusy = false, viewerMoving = false;
 const byId = id => document.getElementById(id);
-async function loadGallery() {
+const filterForm = byId('gallery-filters');
+function galleryNavigation() {
+  byId('gallery-newer').disabled = galleryBusy || galleryPage === 0;
+  byId('gallery-older').disabled = galleryBusy || (galleryPage + 1) * 40 >= galleryTotal;
+}
+async function loadGallery(page = galleryPage) {
   const request = ++galleryRequest;
+  galleryBusy = true;
+  galleryNavigation();
+  const query = new URLSearchParams(galleryFilters);
+  query.set('page', page);
   try {
-    const response = await fetch('/gallery?page=' + galleryPage, {cache:'no-store'});
-    if (!response.ok) throw new Error('Galerij tijdelijk niet bereikbaar.');
+    const response = await fetch('/gallery?' + query, {cache:'no-store'});
     const data = await response.json();
-    if (request !== galleryRequest) return;
+    if (request !== galleryRequest) return false;
+    if (!response.ok) throw new Error(data.message || 'Galerij tijdelijk niet bereikbaar.');
+    galleryPage = page;
     galleryItems = data.photos;
     galleryTotal = data.total;
     galleryGrid.replaceChildren(...galleryItems.map((item, index) => {
@@ -161,38 +172,74 @@ async function loadGallery() {
       img.src = item.photo; img.alt = 'Passagefoto'; img.loading = 'lazy';
       const time = document.createElement('span');
       time.textContent = formatMeasurementTime(item.time);
+      time.title = time.textContent;
       const speed = document.createElement('strong');
       speed.textContent = item.speed == null ? 'Snelheid onbekend' : item.speed + ' km/u';
+      button.title = [item.vehicle, item.color, item.direction].filter(Boolean).join(' · ');
       button.append(img, time, speed);
       button.onclick = () => { photoIndex = index; showPhoto(); if (!viewer.open) viewer.showModal(); };
       return button;
     }));
-    byId('gallery-page').textContent = 'Pagina ' + (galleryPage + 1) + ' · ' + galleryTotal + ' foto’s';
-    byId('gallery-newer').disabled = galleryPage === 0;
-    byId('gallery-older').disabled = (galleryPage + 1) * 40 >= galleryTotal;
-    if (!galleryItems.length) galleryGrid.textContent = 'Nog geen opgeslagen passagefoto’s.';
-  } catch (error) { byId('gallery-page').textContent = error.message; }
+    const total = galleryTotal.toLocaleString('nl-NL');
+    const pages = Math.max(1, Math.ceil(galleryTotal / 40));
+    byId('gallery-page').textContent = `Pagina ${galleryPage + 1} / ${pages} · ${total} ${galleryTotal === 1 ? 'foto' : 'foto’s'}`;
+    if (!galleryItems.length) galleryGrid.textContent = galleryFilters.toString() ? 'Geen foto’s gevonden met deze filters.' : 'Nog geen opgeslagen passagefoto’s.';
+    return true;
+  } catch (error) {
+    if (request === galleryRequest) {
+      byId('gallery-page').textContent = error.message;
+      if (!galleryItems.length) galleryGrid.textContent = 'Pas de filters aan of probeer het opnieuw.';
+    }
+    return false;
+  } finally {
+    if (request === galleryRequest) { galleryBusy = false; galleryNavigation(); }
+  }
 }
+function applyGalleryFilters(query) {
+  galleryFilters = query;
+  galleryPage = 0;
+  galleryItems = [];
+  galleryTotal = 0;
+  galleryGrid.textContent = 'Foto’s zoeken…';
+  byId('gallery-page').textContent = 'Bezig met laden…';
+  loadGallery(0);
+}
+filterForm.addEventListener('submit', event => {
+  event.preventDefault();
+  const query = new URLSearchParams();
+  for (const [key, value] of new FormData(filterForm)) {
+    if (value.trim()) query.set(key, value.trim());
+  }
+  applyGalleryFilters(query);
+});
+filterForm.addEventListener('reset', () => applyGalleryFilters(new URLSearchParams()));
 function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
   byId('photo-large').src = item.photo;
-  byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time);
+  byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time) +
+    (item.speed == null ? '' : ' · ' + item.speed + ' km/u');
   byId('photo-prev').disabled = photoIndex === 0 && galleryPage === 0;
   byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
 }
 async function adjacent(step) {
+  if (viewerMoving || galleryBusy) return;
   const next = photoIndex + step;
-  if (next >= 0 && next < galleryItems.length) photoIndex = next;
-  else if (next < 0 && galleryPage > 0) {
-    galleryPage--; await loadGallery(); photoIndex = galleryItems.length - 1;
-  } else if (next >= galleryItems.length && (galleryPage + 1) * 40 < galleryTotal) {
-    galleryPage++; await loadGallery(); photoIndex = 0;
-  }
-  showPhoto();
+  viewerMoving = true;
+  try {
+    if (next >= 0 && next < galleryItems.length) photoIndex = next;
+    else if (next < 0 && galleryPage > 0) {
+      if (!await loadGallery(galleryPage - 1)) return;
+      photoIndex = galleryItems.length - 1;
+    } else if (next >= galleryItems.length && (galleryPage + 1) * 40 < galleryTotal) {
+      if (!await loadGallery(galleryPage + 1)) return;
+      photoIndex = 0;
+    }
+    showPhoto();
+  } finally { viewerMoving = false; }
 }
-byId('gallery-newer').onclick = () => { if (galleryPage > 0) { galleryPage--; loadGallery(); } };
-byId('gallery-older').onclick = () => { if ((galleryPage + 1) * 40 < galleryTotal) { galleryPage++; loadGallery(); } };
+byId('gallery-newer').onclick = () => { if (!galleryBusy && galleryPage > 0) loadGallery(galleryPage - 1); };
+byId('gallery-older').onclick = () => { if (!galleryBusy && (galleryPage + 1) * 40 < galleryTotal) loadGallery(galleryPage + 1); };
 byId('photo-prev').onclick = () => adjacent(-1);
 byId('photo-next').onclick = () => adjacent(1);
 byId('photo-close').onclick = () => viewer.close();
@@ -241,4 +288,4 @@ async function loadStatistics() {
   } catch (error) { byId('analysis-status').textContent = error.message; }
 }
 loadGallery(); loadStatistics();
-setInterval(() => { if (!viewer.open && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);
+setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);

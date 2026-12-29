@@ -9,7 +9,9 @@ import shutil
 import re
 import sys
 import threading
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from contextlib import closing
+import math
 from zoneinfo import ZoneInfo
 
 
@@ -28,6 +30,93 @@ UPDATE_LOCK = threading.Lock()
 MAX_FILE = 1024 * 1024
 
 
+GALLERY_PAGE_SIZE = 40
+
+
+def gallery_filters(query):
+    """Build a parameterized filter for read-only gallery queries."""
+    clauses, values = [], []
+    def value(key):
+        return query.get(key, [""])[0].strip()
+
+    local = ZoneInfo("Europe/Amsterdam")
+    dates = {}
+    for key in ("from", "to"):
+        raw = value(key)
+        if raw:
+            if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
+                raise ValueError("Gebruik een geldige datum.")
+            dates[key] = datetime.strptime(raw, "%Y-%m-%d").replace(tzinfo=local)
+    if dates.get("from") and dates.get("to") and dates["from"] > dates["to"]:
+        raise ValueError("De einddatum ligt voor de begindatum.")
+    # Stored names begin with the UTC timestamp. Convert local day boundaries
+    # (including summer/winter time) to indexed filename ranges.
+    for key, op in (("from", ">="), ("to", "<")):
+        if key in dates:
+            boundary = dates[key] + (timedelta(days=1) if key == "to" else timedelta())
+            clauses.append(f"p.name {op} ?")
+            values.append(boundary.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S"))
+
+    speeds = {}
+    for key, op in (("min", ">="), ("max", "<=")):
+        raw = value(key)
+        if raw:
+            speed = float(raw)
+            if not math.isfinite(speed) or not 0 <= speed <= 99999:
+                raise ValueError("Kies een geldige snelheid.")
+            speeds[key] = speed
+            clauses.append(f"coalesce(m.speed, p.speed) {op} ?")
+            values.append(speed)
+    if speeds.get("min", 0) > speeds.get("max", 99999):
+        raise ValueError("De maximumsnelheid ligt onder de minimumsnelheid.")
+
+    for key, column in (("vehicle", "p.vehicle"), ("color", "p.color"), ("direction", "m.direction")):
+        raw = value(key)
+        if raw:
+            clauses.append(f"coalesce(nullif({column}, ''), 'Onbekend') = ?")
+            values.append(raw)
+
+    search = value("q")
+    if len(search) > 100:
+        raise ValueError("De zoektekst mag maximaal 100 tekens bevatten.")
+    # Search metadata, not image contents. Each word must match somewhere.
+    # instr uses literal text: % and _ aren't wildcards.
+    fields = "p.name || ' ' || coalesce(m.speed, p.speed, '') || ' km/u ' || coalesce(m.direction, 'Onbekend') || ' ' || coalesce(p.vehicle, 'Onbekend') || ' ' || coalesce(p.color, 'Onbekend')"
+    for term in search.lower().split():
+        if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", term):
+            clauses.append("substr(measurement_time(p.name), 12, ?) = ?")
+            values.extend((len(term), term))
+            continue
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", term):
+            term = datetime.strptime(term, "%Y-%m-%d").strftime("%d-%m-%Y")
+        text = fields
+        if any(c.isdigit() for c in term) and any(c in term for c in '-:/'):
+            text += " || ' ' || measurement_time(p.name)"
+        clauses.append(f"instr(lower({text}), ?) > 0")
+        values.append(term)
+    return (" WHERE " + " AND ".join(clauses) if clauses else ""), values
+
+
+def gallery_page(db, query, page):
+    where, params = gallery_filters(query)
+    db.create_function("measurement_time", 1, measurement_time, deterministic=True)
+    source = " FROM photo p LEFT JOIN measurement m ON m.name=p.name"
+    # Keep the count and page on the same short read snapshot; no writes or
+    # photo filesystem scans, so the WAL video scanner can keep recording.
+    db.execute("BEGIN")
+    try:
+        total = db.execute("SELECT count(*)" + (source + where if where else " FROM photo"), params).fetchone()[0]
+        rows = db.execute("SELECT p.name, coalesce(m.speed, p.speed), m.direction, p.vehicle, p.color" +
+                          source + where + " ORDER BY p.name DESC LIMIT ? OFFSET ?",
+                          (*params, GALLERY_PAGE_SIZE, page * GALLERY_PAGE_SIZE)).fetchall()
+    finally:
+        db.rollback()
+    return {"total": total, "photos": [
+        {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
+         "speed": speed, "direction": direction, "vehicle": vehicle, "color": color}
+        for name, speed, direction, vehicle, color in rows]}
+
+
 class Handler(SimpleHTTPRequestHandler):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, directory=str(ROOT), **kwargs)
@@ -41,17 +130,10 @@ class Handler(SimpleHTTPRequestHandler):
             try:
                 query = parse_qs(route.query)
                 page = max(0, min(1000000, int(query.get("page", ["0"])[0])))
-                with sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5) as db:
+                with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as db:
                     if route.path == "/gallery":
-                        # Use SQLite's indexed photo names rather than scanning and
-                        # sorting every JPEG in RAM on every gallery request.
-                        total = db.execute("SELECT count(*) FROM photo").fetchone()[0]
-                        selected = db.execute("""SELECT p.name, m.speed, m.direction
-                            FROM photo p LEFT JOIN measurement m ON m.name=p.name
-                            ORDER BY p.name DESC LIMIT 40 OFFSET ?""", (page * 40,)).fetchall()
-                        return self.reply(200, {"total": total, "photos": [
-                            {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
-                             "speed": speed, "direction": direction} for name, speed, direction in selected]})
+                        result = gallery_page(db, query, page)
+                        return self.reply(200, result)
                     total, measured, avg, low, high = db.execute(
                         "SELECT count(*), count(speed), avg(speed), min(speed), max(speed) FROM measurement").fetchone()
                     hours = db.execute("SELECT substr(name,1,11), count(*) FROM measurement GROUP BY 1 ORDER BY 1 DESC LIMIT 48").fetchall()
@@ -63,7 +145,9 @@ class Handler(SimpleHTTPRequestHandler):
                         "minimum": low, "maximum": high, "hours": [
                         (measurement_time(hour + "0000")[:13] + ":00", count) for hour, count in reversed(hours)],
                         "directions": directions, "bands": bands})
-            except (ValueError, OSError, sqlite3.Error) as error:
+            except (ValueError, OverflowError) as error:
+                return self.reply(400, {"message": str(error)})
+            except (OSError, sqlite3.Error) as error:
                 return self.reply(503, {"message": "Gegevens tijdelijk niet beschikbaar: " + str(error)})
         if self.path.startswith("/vehicle-photo/"):
             name = self.path.removeprefix("/vehicle-photo/")
@@ -177,4 +261,3 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
-
