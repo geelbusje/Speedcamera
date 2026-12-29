@@ -1,6 +1,6 @@
 <!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; img-src blob:; media-src blob:">
-<title>Straatmeter � Home Hub</title>
+<title>Straatmeter · Home Hub</title>
 <style>
 :root{color-scheme:dark;--bg:#1b080a;--surface:#2a1014;--surface2:#3a171d;--line:#64242c;--text:#fff5f5;--muted:#d6aeb2;--accent:#ff5b67;--warning:#ffbd78;--shadow:0 18px 50px rgba(0,0,0,.34)}
 body.gallery-only #link,body.gallery-only #channel-controls,body.gallery-only #login,
@@ -9,7 +9,7 @@ body.gallery-only header{margin-bottom:10px}
 
 *{box-sizing:border-box}body{margin:auto;max-width:1280px;padding:clamp(18px,3vw,42px);background:radial-gradient(circle at 85% 0%,#173454 0,#08111f 38%);color:var(--text);font:16px/1.5 system-ui,-apple-system,Segoe UI,sans-serif;min-height:100vh}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}header{margin-bottom:28px}small,b{font:bold 12px monospace;letter-spacing:1.6px;color:var(--accent)}h1,h2,p{margin:6px 0 15px}h1{font-size:clamp(27px,4vw,36px);letter-spacing:-1.2px}h2{font-size:19px}main{display:grid;grid-template-columns:2.2fr 1fr;gap:20px}article,aside,details{background:linear-gradient(145deg,rgba(22,39,64,.96),rgba(12,25,44,.96));border:1px solid var(--line);border-radius:18px;padding:22px;box-shadow:var(--shadow)}canvas{width:100%;display:block;border-radius:12px;touch-action:none;cursor:crosshair;margin-bottom:16px;background:#07101d}button,input,select{font:inherit;border:1px solid #385575;border-radius:10px;padding:11px 14px;background:var(--surface2);color:var(--text);transition:background .18s,border-color .18s,transform .18s,box-shadow .18s}button,summary{cursor:pointer}button:hover{background:#203653;border-color:#5a7899;transform:translateY(-1px)}button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--accent);outline-offset:2px}button:disabled{opacity:.5;cursor:not-allowed;transform:none}#link{background:var(--accent);border-color:var(--accent);color:#06241f;font-weight:800;box-shadow:0 8px 22px rgba(89,225,192,.18)}#link:hover{background:#7aecd3}input{width:110px}strong{font-size:clamp(48px,6vw,82px);letter-spacing:-4px;color:var(--accent)}p,footer,span{color:var(--muted);font-size:14px}li{padding:10px 0;border-top:1px solid var(--line);list-style:none;font:15px monospace;white-space:pre}ul{padding:0}details,footer{margin-top:20px}summary{font-weight:bold;color:var(--text)}label{display:block;margin:12px 0}#status{color:var(--warning)}dialog{background:var(--surface);color:var(--text);border:1px solid var(--line);border-radius:18px;box-shadow:0 24px 80px #000b;padding:24px;max-width:min(94vw,1100px)}dialog::backdrop{background:#020817b8}table{border-collapse:collapse;width:100%}th,td{border-bottom:1px solid var(--line);padding:10px;text-align:left}th{color:var(--accent)} @media(max-width:850px){main{grid-template-columns:1fr}article,aside{padding:14px}header{align-items:flex-start}header button{flex:1 1 auto}}
 
-.gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,205px),1fr));gap:14px;padding:0}
+.gallery{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;padding:0}
 .gallery li{padding:0;border:1px solid var(--line);border-radius:14px;overflow:hidden;white-space:normal;background:var(--surface);box-shadow:0 8px 24px rgba(0,0,0,.16)}
 .gallery button{padding:0;width:100%;text-align:left;border-radius:0;background:var(--surface)}
 .gallery button img{width:100%;aspect-ratio:4/3;object-fit:contain;display:block;background:#07101d}
@@ -30,7 +30,7 @@ body.gallery-only header{margin-bottom:10px}
 #measurements-table th,#measurements-table td{text-align:left;padding:8px;border-bottom:1px solid #293e49}
 #speed-summary{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin-top:18px}
 #speed-summary strong{font-size:clamp(30px,5vw,52px);line-height:1;color:#67ebca}
-#speed-charts{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,310px),1fr));gap:16px;margin-top:18px}
+#speed-charts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;margin-top:18px}
 #speed-charts section{display:block;background:#0e1b24;border:1px solid #293e49;border-radius:12px;padding:16px}
 #speed-charts h4{margin:0 0 12px}
 .speed-bar-row{display:grid;grid-template-columns:100px minmax(0,1fr) max-content;gap:8px;align-items:center;margin-top:8px;font-variant-numeric:tabular-nums}
@@ -38,6 +38,17 @@ body.gallery-only header{margin-bottom:10px}
 .speed-bar-fill{display:block;height:100%;border-radius:6px;background:#67ebca}
 .speed-bar-row:nth-child(2) .speed-bar-fill{background:#80bfff}
 .speed-bar-row:nth-child(3) .speed-bar-fill{background:#ffcb86}
+#gallery-area{background:linear-gradient(135deg,#35151d,#21101a);border:1px solid #7d3040;border-radius:22px;padding:20px;box-shadow:0 18px 45px rgba(0,0,0,.2)}
+#gallery-area h2{font-size:clamp(24px,3vw,34px);margin:0}
+#photo-stats{margin-top:18px}
+#speed-summary{background:linear-gradient(135deg,#4c1825,#8b2937);border:1px solid #c34a59;border-radius:18px;padding:16px 20px;box-shadow:0 12px 30px rgba(0,0,0,.2)}
+#speed-summary strong{color:#fff}
+#speed-charts section{background:linear-gradient(145deg,#24121a,#160d14);border-color:#5e2734}
+#viewer-nav{display:flex;justify-content:space-between;align-items:center;width:100%;margin:8px 0}
+#viewer-nav button{min-width:120px}
+@media(max-width:1050px){.gallery{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:700px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.gallery time{font-size:12px;padding:8px}#speed-charts{grid-template-columns:1fr}}
+@media(max-width:420px){.gallery{grid-template-columns:1fr}}
 dialog{background:#12212b;color:#ecf4f6;border:1px solid #293e49;border-radius:12px;max-width:min(90vw,850px);padding:16px}
 dialog::backdrop{background:#000b}
 dialog img{width:100%;object-fit:contain;max-height:70vh;display:block;margin:10px 0}
@@ -54,13 +65,41 @@ body.tab-meetpunten #gallery-area,body.tab-meetpunten #filters,body.tab-meetpunt
 #filter-count{margin-left:auto;color:#67ebca}
 body.locked > :not(#settings-login){display:none!important}
 body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
+body{background:radial-gradient(ellipse at 90% 0%,#42202d 0%,#180e19 36%,#100d15 100%);max-width:1600px}
+#tabs{background:#1b111c;gap:6px;border-bottom:1px solid #633445;padding:10px;border-radius:0 0 16px 16px}
+#tabs button{border-color:transparent;background:transparent}
+#tabs button[aria-selected=true]{background:#ff6677;color:#210e19}
+#gallery-area{background:linear-gradient(115deg,#492032,#251323);border-left:4px solid #ff6677}
+#gallery-area h2{letter-spacing:-1.5px}
+.gallery{grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0}
+.gallery li{border-color:#593143;background:#261722;transition:transform .18s,border-color .18s}
+.gallery li:hover{transform:translateY(-3px);border-color:#ff6677}
+.gallery button{background:#261722}
+.gallery button img{aspect-ratio:16/10;object-fit:contain;background:#110d15}
+.gallery time{font:500 12px/1.5 system-ui;color:#f1dce5;white-space:normal;min-height:54px}
+#statistics-panel{display:block;background:linear-gradient(145deg,#2c1725,#1c1320);border-color:#623548}
+#insight-cards{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:18px 0}
+#insight-cards>div,.insight-panel{background:#251824;border:1px solid #623548;border-radius:15px;padding:16px}
+#insight-cards strong{display:block;font:750 clamp(22px,3vw,38px)/1.3 system-ui;letter-spacing:-1px;color:#ff8792}
+#insight-cards small{display:block;color:#d6aebc;letter-spacing:0;font:12px system-ui}
+.insight-grid{display:grid;grid-template-columns:1.5fr 1fr;gap:14px}
+.insight-panel{display:block;min-width:0}
+.insight-panel h3{margin:0;color:#ffe9f0}
+.hour-plot{height:150px;display:flex;align-items:end;gap:3px;border-bottom:1px solid #714356;background:repeating-linear-gradient(to top,transparent 0,transparent 36px,#513044 37px,transparent 38px)}
+.hour-column{flex:1;min-width:2px;background:linear-gradient(#ff8996,#ad3658);border-radius:4px 4px 0 0}
+#speed-stats{overflow-x:auto}
+#gallery-pages{justify-content:center;margin:14px 0}
+#gallery-viewer{width:min(1000px,94vw);background:#20141e}
+#viewer-photo{max-height:62vh}
+@media(max-width:850px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}#insight-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.insight-grid{grid-template-columns:1fr}}
+@media(max-width:420px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.gallery time{font-size:11px;padding:6px}#viewer-nav button{min-width:0;padding:8px}}
 </style>
 <body class="locked">
 <nav id="tabs" aria-label="Hoofdnavigatie"><button data-tab="galerij" aria-selected="true">Galerij</button><button data-tab="metingen" aria-selected="false">Metingen</button><button data-tab="meetpunten" aria-selected="false">Meetpunten</button></nav>
-<header><div><small>? ? ? STRAATMETER</small><h1 id="camera">Home Hub</h1></div><button id="link">Livebeeld starten</button><button id="open-settings">Beheer</button><button id="logout">Uitloggen</button></header>
+<header><div><small>▰ ▰ ▰　STRAATMETER</small><h1 id="camera">Home Hub</h1></div><button id="link">Livebeeld starten</button><button id="open-settings">Beheer</button><button id="logout">Uitloggen</button></header>
 <section id="channel-controls" style="margin-bottom:20px"><label>Kanaal <select id="ch" style="padding:10px;font:inherit;border-radius:8px"></select></label><button id="save" disabled>Bewaar als Winkeldeurbel</button><span id="hint">Kies het kanaal met de straat.</span></section>
 <form id="login" style="margin-bottom:20px">
-<label>Home Hub � alleen gebruiken op je vertrouwde thuisnetwerk (HTTP)</label>
+<label>Home Hub · alleen gebruiken op je vertrouwde thuisnetwerk (HTTP)</label>
 <input id="user" autocomplete="username" required placeholder="Gebruiker" style="width:160px">
 <input id="pass" autocomplete="current-password" required type="password" placeholder="Hub-wachtwoord" style="width:190px">
 <label><input id="remember" type="checkbox" style="width:auto"> Hub-login op de QNAP bewaren om na een herstart automatisch te verbinden</label><button>Hub verbinden</button><span id="feedback"></span></form><main><article><canvas id="screen" width="800" height="600"></canvas>
@@ -71,8 +110,8 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <img id="photo" hidden alt="Camerabeeld met gemeten snelheid" style="width:100%;border-radius:10px">
 </aside></main>
 <section id="gallery-area" style="margin-top:24px"><h2>Fotogalerij</h2><p id="archive-status" role="status"></p></section>
-<h3>Filters voor foto's en grafieken</h3>
-<section id="filters" aria-label="Filters voor foto's en grafieken">
+<h3>Filters voor foto’s en grafieken</h3>
+<section id="filters" aria-label="Filters voor foto’s en grafieken">
 <label>Dag (Nederlandse tijd)<input type="date" id="day-filter"></label>
 <label>Uur<select id="hour-filter"><option value="">Alle uren</option></select></label>
 <label>Vanaf (km/h)<input type="number" min="0" max="99999" placeholder="Geen minimum" id="min-filter"></label>
@@ -81,8 +120,8 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <label>Voertuigtype<select id="vehicle-filter"><option value="">Alle typen</option></select></label>
 <label>Rijrichting<select id="direction-filter">
 <option value="">Alle richtingen</option>
-<option value="A-B">A  B (naar rechts)</option>
-<option value="B-A">B  A (naar links)</option>
+<option value="A-B">A → B (naar rechts)</option>
+<option value="B-A">B → A (naar links)</option>
 <option value="Onbekend">Onbekend</option></select></label>
 </section>
 <section id="gallery-controls" aria-label="Filteracties">
@@ -92,8 +131,8 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <span id="filter-count" role="status"></span>
 </section>
 <ul id="rows" class="gallery"></ul>
-<section id="gallery-pages" aria-label="Fotopagina's">
-<button id="newer-photos" disabled>Nieuwere foto's</button><button id="older-photos" disabled>Oudere foto's</button>
+<section id="gallery-pages" aria-label="Fotopagina’s">
+<button id="newer-photos" disabled>Nieuwere foto's</button><span id="gallery-page-number" aria-live="polite">Pagina 1</span><button id="older-photos" disabled>Oudere foto's</button>
 </section>
 <aside style="margin-top:20px">
 <h2>Fotostatistieken</h2>
@@ -101,8 +140,13 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <p>De snelheidsgrafiek telt ook metingen zonder foto, tenzij je op kleur of type filtert. De pijlen volgen de meetlijnen op het camerabeeld. Ken een kleur en voertuigtype toe via de foto nadat je bent ingelogd.</p>
 <div id="photo-stats"></div>
 <div id="speed-summary">
-  <strong id="overall-speed">-</strong>
+  <strong id="overall-speed">—</strong>
   <span id="overall-speed-label">Gemiddelde snelheid van de selectie</span>
+</div>
+<div id="insight-cards"></div>
+<div class="insight-grid">
+<section class="insight-panel"><h3>Verkeer door de tijd</h3><p>Metingen per uur · laatste 48 actieve uren</p><div id="hour-chart"></div></section>
+<section class="insight-panel"><h3>Voertuigtypen</h3><p>Verdeling van opgeslagen foto’s</p><div id="vehicle-chart"></div></section>
 </div>
 <div id="speed-charts">
   <section><h4>Snelheidsverdeling van de selectie</h4><div id="speed-distribution"></div></section>
@@ -120,7 +164,7 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <thead><tr><th>Datum en tijd</th><th>Snelheid</th><th>Kanaal</th><th>Richting</th><th>Lichtstand</th><th>Type</th><th>Kleur</th><th>Foto</th><th>Actie</th></tr></thead>
 <tbody id="measurements-rows"></tbody>
 </table></div>
-<section aria-label="Metingenpagina's">
+<section aria-label="Metingenpagina’s">
 <button id="measurements-newer">Nieuwere metingen</button><button id="measurements-older">Oudere metingen</button><button id="measurements-refresh">Vernieuwen</button>
 </section>
 </dialog>
@@ -135,13 +179,14 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 </dialog>
 <dialog id="gallery-viewer" aria-label="Passagefoto">
 <section><time id="viewer-date"></time><button id="close-viewer" autofocus>Sluiten</button></section>
+<div id="viewer-nav"><button id="viewer-previous" type="button">← Vorige foto</button><span id="viewer-position"></span><button id="viewer-next" type="button">Volgende foto →</button></div>
 <img id="viewer-photo" alt="Passagefoto met de gemeten snelheid">
 <button id="download-photo">Download JPEG</button>
 <form id="photo-editor" hidden>
 <label>Snelheid op de foto (km/h) <input id="photo-speed" type="number" min="0" max="6000" step="1"></label>
 <label>Voertuigtype <select id="photo-vehicle"></select></label>
 <label>Kleur <select id="photo-color"></select></label>
-<label><input id="photo-learn" type="checkbox" style="width:auto"> Gebruik deze labels als voorbeeld voor herkenning (nieuwe passagefoto's)</label>
+<label><input id="photo-learn" type="checkbox" style="width:auto"> Gebruik deze labels als voorbeeld voor herkenning (nieuwe passagefoto’s)</label>
 <button type="submit">Gegevens opslaan</button>
 <button id="remove-photo" type="button">Foto verwijderen</button>
 <p id="photo-feedback" role="status"></p>
@@ -150,14 +195,14 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <details id="calibration-panel" open><summary>Meetlijnen instellen</summary>
 <p>Sleep A en B naar twee punten op dezelfde rijstrook, op wielhoogte. Meet de afstand tussen de lijnen langs de rijrichting en sla de instellingen op voor dit kanaal.</p>
 <form id="measurement">
-<label>Afstand A-B in meters<br><input type="number" min="0.1" max="200" step="any" id="meters" required></label>
+<label>Afstand A–B in meters<br><input type="number" min="0.1" max="200" step="any" id="meters" required></label>
 <button id="reset" type="button">Lijnen terugzetten</button>
 <button id="save-measurement">Meting opslaan</button>
 <p id="restart"></p>
 <p id="note" role="status"></p>
 </form>
 </details>
-<details id="offline-import"><summary>Lokale video verwerken � offline</summary>
+<details id="offline-import"><summary>Lokale video verwerken · offline</summary>
 <p>Kies een originele opname van een vaste camera (geen timelapse). De video gaat alleen naar deze lokale Straatmeter-server. Internet en de Home Hub zijn niet nodig. Modellen en software moeten lokaal aanwezig zijn.</p>
 <form id="video-form">
 <label>Videobestand (maximaal 20 GB) <input id="video-file" type="file" accept="video/*,.mkv,.avi,.ts" required style="width:100%"></label>
@@ -166,13 +211,13 @@ body.gallery-only #logout,body.gallery-only #photo-editor{display:none}
 <p>Klik op het beeld voor punt A en daarna B, op dezelfde rijbaan. Vul de werkelijke afstand langs de rijbaan tussen deze posities in. Beide punten moeten door hetzelfde voertuig worden gepasseerd.</p>
 <canvas id="video-canvas" width="800" height="600" aria-label="Klik voor meetpunten A en B"></canvas>
 <p id="video-points">Meetpunten: nog niet gekozen.</p>
-<label>Afstand A-B (meter) <input id="video-meters" type="number" min="0.1" max="200" step="0.1" required></label>
+<label>Afstand A–B (meter) <input id="video-meters" type="number" min="0.1" max="200" step="0.1" required></label>
 <button id="video-save-calibration" type="button">Meetpunten en afstand bewaren voor dit kanaal</button>
-<p id="video-calibration-note" role="status">Stel A, B en de afstand ��n keer per vaste camera in.</p>
+<p id="video-calibration-note" role="status">Stel A, B en de afstand één keer per vaste camera in.</p>
 <label>Opnametijd eerste videobeeld (tijdzone van deze computer) <input id="video-start" type="datetime-local" step="1" required style="width:auto"></label>
 <label>Camerakanaal <input id="video-channel" type="number" min="1" max="64" value="1" required></label>
 <label><input id="video-merge" type="checkbox" style="width:auto"> Bestaande passages aanvullen (zelfde kanaal/richting, maximaal 0,5 seconde en vergelijkbare snelheid). Alleen gebruiken bij exact ingestelde opnametijd.</label>
-<p>Iedere bevestigde passage krijgt een meting. Foto's met gedetecteerde personen worden volgens het bestaande fotofilter overgeslagen. Onbekende voertuigtypen/kleuren blijven onbekend en kunnen in de galerij worden aangepast. Herimport van hetzelfde bestand met dezelfde opnametijd en hetzelfde kanaal voegt geen dubbele passages toe.</p>
+<p>Iedere bevestigde passage krijgt een meting. Foto’s met gedetecteerde personen worden volgens het bestaande fotofilter overgeslagen. Onbekende voertuigtypen/kleuren blijven onbekend en kunnen in de galerij worden aangepast. Herimport van hetzelfde bestand met dezelfde opnametijd en hetzelfde kanaal voegt geen dubbele passages toe.</p>
 <button id="video-submit">Video verwerken</button> <button id="video-cancel" type="button">Verwerking stoppen</button>
 </form>
 <progress id="video-progress" max="100" value="0" style="width:100%"></progress>
@@ -275,11 +320,11 @@ $('login').onsubmit = async event => {
     event.preventDefault()
     const body = {user: $('user').value, password: $('pass').value, remember: $('remember').checked}
     $('pass').value = ''
-    await action('/login', body, $('feedback'), 'Verbinden.')
+    await action('/login', body, $('feedback'), 'Verbinden…')
 }
 $('ch').onchange = async () => {
     $('ch').disabled = true
-    await action('/kanaal', {channel: Number($('ch').value)}, $('hint'), 'Kanaal wisselen.')
+    await action('/kanaal', {channel: Number($('ch').value)}, $('hint'), 'Kanaal wisselen…')
     $('ch').disabled = false
 }
 $('save').onclick = () => action('/bewaar', {channel}, $('hint'), 'Kanaal opgeslagen.')
@@ -327,12 +372,12 @@ async function statusLoop() {
         }
         if (!$('ch').disabled) $('ch').value = channel
         $('save').disabled = state.saved === channel || !state.connected
-        $('camera').textContent = (state.saved === channel ? 'Winkeldeurbel' : 'Home Hub') + ' � ' + channel
+        $('camera').textContent = (state.saved === channel ? 'Winkeldeurbel' : 'Home Hub') + ' · ' + channel
         $('login').hidden = state.running
         $('restart').textContent = !state.remembered ? 'Bewaar de Hub-login op de QNAP om automatisch te hervatten.'
             : dirty || !state.calibration || state.saved !== channel ? 'Klik op Meting opslaan om dit kanaal en de meetinstellingen na een herstart te gebruiken.'
             : 'Na een herstart hervat de QNAP de meting op kanaal ' + channel + ' met de opgeslagen meetpunten en afstand.'
-        $('status').textContent = (preview ? '' : 'Livebeeld verborgen � ') + state.message
+        $('status').textContent = (preview ? '' : 'Livebeeld verborgen · ') + state.message
     } catch (error) {
         if (error.status === 403 && !personalKey) {
             sessionStorage.removeItem('settings-session')
@@ -405,9 +450,17 @@ async function galleryCard(name) {
     button.append(image, stamp)
     const card = {row, url, stamp, date}
     button.onclick = () => {
+        if (viewedPhoto && viewedPhoto.url !== url && gallery.get(viewedPhoto.name)?.url !== viewedPhoto.url) {
+            URL.revokeObjectURL(viewedPhoto.url)
+        }
         viewedPhoto = {name, url}
         $('viewer-date').textContent = stamp.textContent
         $('viewer-photo').src = url
+        const cards = visibleCards()
+        const position = cards.findIndex(item => item.entry?.name === name)
+        $('viewer-position').textContent = position >= 0 ? (position + 1) + ' / ' + cards.length : ''
+        $('viewer-previous').disabled = position < 0 || (position === 0 && cursors.length <= 1)
+        $('viewer-next').disabled = position < 0 || (position >= cards.length - 1 && !beforeNext)
         const {speed, color, vehicle} = card.entry
         $('photo-speed').value = speed ?? ''
         $('photo-speed').readOnly = speed !== null
@@ -416,16 +469,47 @@ async function galleryCard(name) {
         $('photo-vehicle').value = vehicle
         $('photo-feedback').textContent = ''
         editor.hidden = !isAdmin || !$('photo-color').options.length
-        viewer.showModal()
+        if (!viewer.open) viewer.showModal()
     }
     row.append(button)
     return card
 }
 
+function visibleCards() {
+    return [...document.querySelectorAll('#rows > li')].map(row =>
+        [...gallery.values()].find(card => card.row === row)).filter(Boolean)
+}
+let viewerMoving = false
+async function showAdjacent(step) {
+    if (viewerMoving) return
+    const cards = visibleCards()
+    const index = cards.findIndex(card => card.entry?.name === viewedPhoto?.name)
+    if (index < 0) return
+    const target = cards[index + step]
+    if (target) { target.row.querySelector('button').click(); return }
+    if ((step > 0 && !beforeNext) || (step < 0 && cursors.length <= 1)) return
+    viewerMoving = true
+    try {
+        if (step > 0) cursors.push(beforeNext)
+        else cursors.pop()
+        await archiveLoop()
+        const nextCards = visibleCards()
+        const next = step > 0 ? nextCards[0] : nextCards.at(-1)
+        if (next && viewer.open) next.row.querySelector('button').click()
+    } finally { viewerMoving = false }
+}
+$('viewer-previous').onclick = () => showAdjacent(-1)
+$('viewer-next').onclick = () => showAdjacent(1)
+document.addEventListener('keydown', event => {
+    if (!viewer.open) return
+    if (event.key === 'ArrowLeft') showAdjacent(-1)
+    if (event.key === 'ArrowRight') showAdjacent(1)
+})
+
 const dayFilter = $('day-filter'), hourFilter = $('hour-filter')
 for (let i = 0; i < 24; i++) {
     const hour = String(i).padStart(2, '0')
-    hourFilter.add(new Option(hour + ':00 - ' + hour + ':59', hour))
+    hourFilter.add(new Option(hour + ':00 – ' + hour + ':59', hour))
 }
 const filters = {dag: dayFilter, uur: hourFilter, min: $('min-filter'), max: $('max-filter'),
     kleur: $('color-filter'), type: $('vehicle-filter'), richting: $('direction-filter')}
@@ -482,10 +566,10 @@ async function archiveLoop() {
             if (result.status !== 'fulfilled') continue
             const {entry, card} = result.value
             card.entry = entry
-            card.stamp.textContent = card.date.toLocaleString('nl-NL', {timeZone: 'Europe/Amsterdam'}) + ' � ' +
+            card.stamp.textContent = card.date.toLocaleString('nl-NL', {timeZone: 'Europe/Amsterdam'}) + ' · ' +
                 (entry.speed === null ? 'Snelheid onbekend' : entry.speed + ' km/h') +
-                ' � ' + ({'A-B':'A  B', 'B-A':'B  A'}[entry.direction] || 'Richting onbekend') +
-                ' � ' + entry.color + ' � ' + entry.vehicle
+                ' · ' + ({'A-B':'A → B', 'B-A':'B → A'}[entry.direction] || 'Richting onbekend') +
+                ' · ' + entry.color + ' · ' + entry.vehicle
             gallery.set(entry.name, card)
             names.add(entry.name)
             rows.push(card.row)
@@ -513,14 +597,18 @@ async function archiveLoop() {
             }
         }
         beforeNext = more ? photos.at(-1)?.name : null
+        $('gallery-page-number').textContent = 'Pagina ' + cursors.length + ' · ' + rows.length + ' / 40 foto’s'
         $('older-photos').disabled = !beforeNext
         $('newer-photos').disabled = cursors.length === 1
         $('archive-status').textContent = rows.length ? ''
             : 'Geen opgeslagen passages op deze pagina.'
     } catch {
-        if (request === galleryVersion) $('archive-status').textContent = 'Foto's zijn tijdelijk niet bereikbaar.'
+        if (request === galleryVersion) $('archive-status').textContent = 'Foto’s zijn tijdelijk niet bereikbaar.'
     } finally {
-        if (request === galleryVersion) galleryTimer = setTimeout(archiveLoop, 4000)
+        if (request === galleryVersion) galleryTimer = setTimeout(function refreshGalleryWhenClosed() {
+            if (viewer.open) galleryTimer = setTimeout(refreshGalleryWhenClosed, 4000)
+            else archiveLoop()
+        }, 4000)
     }
 }
 
@@ -580,12 +668,12 @@ function renderSpeedBars(id, entries, unit = '') {
 function renderOverallSpeed(counts) {
     const measured = counts.reduce((total, entry) => total + entry.measured, 0)
     const sum = counts.reduce((total, entry) => total + entry.average * entry.measured, 0)
-    $('overall-speed').textContent = measured ? speedNumber.format(sum / measured) + ' km/h' : '-'
-    $('overall-speed-label').textContent = 'Gemiddelde snelheid van de selectie � ' +
+    $('overall-speed').textContent = measured ? speedNumber.format(sum / measured) + ' km/h' : '—'
+    $('overall-speed-label').textContent = 'Gemiddelde snelheid van de selectie · ' +
         speedNumber.format(measured) + (measured === 1 ? ' meting' : ' metingen')
     renderSpeedBars('speed-distribution', measured ? [
         { label: '< 25 km/h', value: counts.reduce((total, entry) => total + entry.under25, 0) },
-        { label: '25-35 km/h', value: counts.reduce((total, entry) => total + entry.from25to35, 0) },
+        { label: '25–35 km/h', value: counts.reduce((total, entry) => total + entry.from25to35, 0) },
         { label: '> 35 km/h', value: counts.reduce((total, entry) => total + entry.above35, 0) }
     ] : [])
 }
@@ -605,18 +693,18 @@ function renderSpeedStats(counts) {
         groups.set(row.color, group)
     }
     const entries = [...groups.values()]
-    $('color-speed-heading').textContent = 'Gemiddelde snelheid per kleur � ' + (periodQuery().get('type') || 'Alle typen')
+    $('color-speed-heading').textContent = 'Gemiddelde snelheid per kleur · ' + (periodQuery().get('type') || 'Alle typen')
     renderSpeedBars('color-speeds', entries.filter(entry => entry.measured)
         .sort((a, b) => b.average - a.average)
         .map(entry => ({ label: entry.color, value: entry.average })), ' km/h')
     if (!entries.length) {
-        $('speed-stats').textContent = 'Geen foto's voor deze selectie.'
+        $('speed-stats').textContent = 'Geen foto’s voor deze selectie.'
         return
     }
     const table = document.createElement('table')
     table.setAttribute('aria-label', 'Snelheidsmetingen per kleur in km/h')
-    const columns = ['Kleur', 'Foto's', 'Met snelheid', 'Gem. km/h', 'Min. km/h',
-        'Max. km/h', '< 25 km/h', '25-35 km/h', '> 35 km/h']
+    const columns = ['Kleur', 'Foto’s', 'Met snelheid', 'Gem. km/h', 'Min. km/h',
+        'Max. km/h', '< 25 km/h', '25–35 km/h', '> 35 km/h']
     const header = table.createTHead().insertRow()
     for (const column of columns) {
         const heading = document.createElement('th')
@@ -624,7 +712,7 @@ function renderSpeedStats(counts) {
         heading.textContent = column
         header.append(heading)
     }
-    const format = value => value == null ? '-' : speedNumber.format(value)
+    const format = value => value == null ? '—' : speedNumber.format(value)
     const rows = table.createTBody()
     for (const entry of entries) {
         const row = rows.insertRow()
@@ -637,6 +725,45 @@ function renderSpeedStats(counts) {
         for (const value of values) row.insertCell().textContent = format(value)
     }
     $('speed-stats').replaceChildren(table)
+}
+
+function renderInsights(stats) {
+    const o = stats.overall
+    const percent = (n, d) => d ? speedNumber.format(100*n/d) + '%' : '–'
+    const metrics = [
+        ['Passages', speedNumber.format(o.measured), 'Met snelheidswaarde'],
+        ['Gemiddeld', o.measured ? speedNumber.format(o.average) + ' km/h' : '–', 'Gemeten snelheid'],
+        ['Hoogste snelheid', o.maximum == null ? '–' : speedNumber.format(o.maximum) + ' km/h', 'Binnen selectie'],
+        ['Boven 35 km/h', percent(o.above35, o.measured), speedNumber.format(o.above35) + ' metingen']
+    ]
+    $('insight-cards').replaceChildren(...metrics.map(([label, value, note]) => {
+        const card = document.createElement('div')
+        const title = document.createElement('span'), number = document.createElement('strong'), detail = document.createElement('small')
+        title.textContent = label; number.textContent = value; detail.textContent = note
+        card.append(title, number, detail)
+        return card
+    }))
+    const vehicles = new Map()
+    for (const row of stats.counts) vehicles.set(row.vehicle, (vehicles.get(row.vehicle) || 0) + row.count)
+    renderSpeedBars('vehicle-chart', [...vehicles].map(([label, value]) => ({label: label || 'Onbekend', value})).sort((a,b) => b.value-a.value))
+    const chart = $('hour-chart')
+    if (!stats.hours?.length) { chart.textContent = 'Geen metingen voor deze selectie.'; return }
+    const max = Math.max(...stats.hours.map(x => x.count), 1)
+    const plot = document.createElement('div')
+    plot.className = 'hour-plot'
+    const fmt = x => new Date(x.hour).toLocaleString('nl-NL', {timeZone:'Europe/Amsterdam', day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})
+    for (const hour of stats.hours) {
+        const column = document.createElement('div')
+        column.className = 'hour-column'
+        column.style.height = (100 * hour.count / max) + '%'
+        column.title = fmt(hour) + ' · ' + hour.count + ' metingen'
+        column.setAttribute('role','img')
+        column.setAttribute('aria-label', column.title)
+        plot.append(column)
+    }
+    const axis = document.createElement('p')
+    axis.textContent = fmt(stats.hours[0]) + ' — ' + fmt(stats.hours.at(-1))
+    chart.replaceChildren(plot, axis)
 }
 
 async function updatePhotoStats() {
@@ -656,19 +783,20 @@ async function updatePhotoStats() {
             if (field.options.length === 1) for (const value of values) field.add(new Option(value, value))
         }
         const total = stats.counts.reduce((sum, row) => sum + row.count, 0)
-        $('filter-count').textContent = total + (total === 1 ? ' foto' : ' foto's') + ' � ' +
+        $('filter-count').textContent = total + (total === 1 ? ' foto' : ' foto’s') + ' · ' +
             stats.overall.measured + (stats.overall.measured === 1 ? ' meting' : ' metingen')
+        renderInsights(stats)
         renderOverallSpeed([stats.overall])
         renderSpeedStats(stats.counts)
         $('photo-stats').replaceChildren(
             statsTable('Voertuigtypen', stats.vehicles, 'vehicle', stats.counts),
-            statsTable('Kleuren van personenauto's', stats.colors, 'color', cars),
-            statsTable('Kleuren van bestelauto's', stats.colors, 'color', vans)
+            statsTable('Kleuren van personenauto’s', stats.colors, 'color', cars),
+            statsTable('Kleuren van bestelauto’s', stats.colors, 'color', vans)
         )
         const gb = bytes => (bytes / 1e9).toLocaleString('nl-NL', {maximumFractionDigits: 3}) + ' GB'
-        $('photo-storage').textContent = gb(stats.bytes) + ' aan foto's. Boven ' + gb(stats.limit) +
-            ' ruimt de QNAP de oudste foto's onder 25 km/h eerst op.' +
-            (stats.bytes > stats.limit && !stats.eligible ? ' Er zijn geen geschikte foto's om automatisch te verwijderen.' : '')
+        $('photo-storage').textContent = gb(stats.bytes) + ' aan foto’s. Boven ' + gb(stats.limit) +
+            ' ruimt de QNAP de oudste foto’s onder 25 km/h eerst op.' +
+            (stats.bytes > stats.limit && !stats.eligible ? ' Er zijn geen geschikte foto’s om automatisch te verwijderen.' : '')
     } catch {
         $('photo-storage').textContent = 'Statistieken zijn tijdelijk niet bereikbaar.'
     }
@@ -726,7 +854,7 @@ async function loadMeasurements() {
     const status = $('measurements-status')
     const cursor = measurementPages.at(-1)
     $('measurements-newer').disabled = $('measurements-older').disabled = true
-    status.textContent = 'Metingen laden.'
+    status.textContent = 'Metingen laden…'
     try {
         const query = new URLSearchParams()
         if (cursor) query.set('voor', cursor)
@@ -745,9 +873,9 @@ async function loadMeasurements() {
             const row = rows.appendChild(document.createElement('tr'))
             const date = passageDate(measurement.name).toLocaleString('nl-NL')
             const values = [date, measurement.speed + ' km/h', measurement.channel,
-                measurement.direction?.replace('-', '  '), measurement.dark == null ? '-' : measurement.dark ? 'Nachtstand' : 'Daglicht',
+                measurement.direction?.replace('-', ' → '), measurement.dark == null ? '—' : measurement.dark ? 'Nachtstand' : 'Daglicht',
                 measurement.vehicle, measurement.color]
-            for (const value of values) row.insertCell().textContent = value ?? '-'
+            for (const value of values) row.insertCell().textContent = value ?? '—'
             const photoCell = row.insertCell()
             const photoReason = {
                 pending: 'Wordt beoordeeld',
@@ -760,7 +888,7 @@ async function loadMeasurements() {
                 saved: 'Foto niet meer beschikbaar',
                 saved_dark: 'Foto niet meer beschikbaar'
             }
-            photoCell.textContent = measurement.photo ? '' : photoReason[measurement.photo_status] ?? '-'
+            photoCell.textContent = measurement.photo ? '' : photoReason[measurement.photo_status] ?? '—'
             if (measurement.photo) {
                 const link = document.createElement('a')
                 link.href = '/fotos/' + measurement.name
@@ -872,7 +1000,7 @@ function drawVideoPoints() {
         videoContext.beginPath(); videoContext.moveTo(x, y-22); videoContext.lineTo(x, y+22); videoContext.stroke()
         videoContext.fillText('AB'[i], x+8, y)
     })
-    $('video-points').textContent = 'Meetpunten: ' + videoPoints.map((p,i) => 'AB'[i] + ' (' + p.join(', ') + ')').join(' � ')
+    $('video-points').textContent = 'Meetpunten: ' + videoPoints.map((p,i) => 'AB'[i] + ' (' + p.join(', ') + ')').join(' · ')
 }
 function takeVideoFrame() {
     const video = $('video-preview')
@@ -896,7 +1024,7 @@ async function loadVideoCalibration() {
         videoPoints = profile ? profile.points : []
         $('video-meters').value = profile ? profile.meters : ''
         drawVideoPoints()
-        $('video-calibration-note').textContent = profile ? 'Opgeslagen kalibratie geladen voor kanaal ' + selected + '. Alleen aanpassen als de camerahoek of uitsnede verandert.' : 'Nog geen kalibratie voor dit kanaal. Stel A, B en de afstand ��n keer in.'
+        $('video-calibration-note').textContent = profile ? 'Opgeslagen kalibratie geladen voor kanaal ' + selected + '. Alleen aanpassen als de camerahoek of uitsnede verandert.' : 'Nog geen kalibratie voor dit kanaal. Stel A, B en de afstand één keer in.'
     } catch { $('video-calibration-note').textContent = 'Kalibratie laden mislukt. Probeer het kanaal opnieuw te kiezen.' }
 }
 $('video-channel').onchange = loadVideoCalibration
@@ -928,7 +1056,7 @@ $('video-form').onsubmit = async event => {
     const options = {points:videoPoints, meters:Number($('video-meters').value),
         channel:Number($('video-channel').value), start:new Date($('video-start').value).toISOString(), merge:$('video-merge').checked}
     videoActive = true; $('video-submit').disabled = true
-    $('video-result').textContent = 'Video naar de lokale server overbrengen.'
+    $('video-result').textContent = 'Video naar de lokale server overbrengen…'
     try {
         const response = await fetch('/video-import', {method:'POST', headers:{'X-Key':key,
             'X-Video-Options':JSON.stringify(options), 'Content-Type':'application/octet-stream'}, body:file})
@@ -950,7 +1078,7 @@ async function videoStatusLoop() {
                 videoActive = ['upload','processing'].includes(s.state)
                 $('video-submit').disabled = videoActive || !s.available
                 const labels = {upload:'Overbrengen', processing:'Verwerken', done:'Voltooid', cancelled:'Gestopt', error:'Mislukt'}
-                $('video-result').textContent = `${labels[s.state]} � ${s.frames || 0} beelden � ${s.seconds || 0} s � ${s.added || 0} nieuwe metingen � ${s.matched || 0} bestaande passages � ${s.photos || 0} nieuwe foto's � ${s.without_photo || 0} zonder foto � ${s.repeated || 0} al verwerkt` + (s.error ? ' � ' + s.error : '')
+                $('video-result').textContent = `${labels[s.state]} · ${s.frames || 0} beelden · ${s.seconds || 0} s · ${s.added || 0} nieuwe metingen · ${s.matched || 0} bestaande passages · ${s.photos || 0} nieuwe foto’s · ${s.without_photo || 0} zonder foto · ${s.repeated || 0} al verwerkt` + (s.error ? ' · ' + s.error : '')
                 const progress = s.state === 'upload' ? 100*s.received/s.size : s.duration ? Math.min(100, 100*s.seconds/s.duration) : null
                 if (s.state === 'done') $('video-progress').value = 100
                 else if (progress === null) $('video-progress').removeAttribute('value')
