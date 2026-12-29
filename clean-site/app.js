@@ -41,6 +41,19 @@ function formatMeasurementTime(value) {
   return `${Number(day)} ${months[Number(month) - 1]} ${year} – ${hour}:${minute}:${second}`;
 }
 
+const measurementLabelObserver = new ResizeObserver(entries => {
+  for (const {target: label} of entries) fitMeasurementLabel(label);
+});
+function fitMeasurementLabel(label) {
+  label.style.fontSize = '1.1rem';
+  const available = label.clientWidth - 16;
+  if (available <= 0) return;
+  const textWidth = label.firstElementChild.getBoundingClientRect().width;
+  if (textWidth > available) {
+    label.style.fontSize = (parseFloat(getComputedStyle(label).fontSize) * available / textWidth * 0.99) + 'px';
+  }
+}
+
 async function showMeasurements() {
   const list = document.querySelector('#measurements');
   const message = document.querySelector('#measurements-status');
@@ -48,29 +61,42 @@ async function showMeasurements() {
     const response = await fetch('/measurements', {cache: 'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || 'Metingen niet bereikbaar');
+    measurementLabelObserver.disconnect();
     list.replaceChildren(...data.measurements.map(item => {
       const row = document.createElement('li');
       row.style.cssText = 'list-style:none; margin:12px 0; overflow:hidden; border-radius:12px; background:rgba(128,128,128,.10)';
       const label = document.createElement('div');
-      label.style.cssText = 'padding:12px; font-size:1.1rem; font-weight:700';
+      label.style.cssText = 'padding:10px 8px; font-size:1.1rem; font-weight:700; white-space:nowrap; box-sizing:border-box; overflow:hidden';
       if (Number(item.speed) > 35) label.style.color = '#ff456c';
-      label.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${item.direction || 'richting onbekend'}`;
+      const labelText = document.createElement('span');
+      labelText.style.display = 'inline-block';
+      labelText.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${item.direction || 'richting onbekend'}`;
+      label.append(labelText);
       if (item.photo) {
         const photo = document.createElement('img');
         photo.src = item.photo;
         photo.alt = `Voertuig bij meting van ${item.speed} km/u`;
         photo.loading = 'lazy';
         photo.style.cssText = 'display:block;width:100%;height:auto;max-height:420px;object-fit:contain';
-        photo.onerror = () => { photo.replaceWith(document.createTextNode('Foto niet beschikbaar')); };
-        row.append(photo);
+        const link = document.createElement('a');
+        link.href = photo.src;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+        link.style.cssText = 'display:block;cursor:zoom-in';
+        link.setAttribute('aria-label', 'Open voertuigfoto op volledig formaat');
+        photo.onerror = () => { link.replaceWith(document.createTextNode('Foto niet beschikbaar')); };
+        link.append(photo);
+        row.append(link);
       } else {
         const note = document.createElement('small');
         note.textContent = 'Geen opgeslagen foto bij deze meting';
         row.append(note);
       }
       row.append(label);
+      measurementLabelObserver.observe(label);
       return row;
     }));
+    list.querySelectorAll('li > div').forEach(fitMeasurementLabel);
     message.textContent = data.measurements.length ? '' : (data.message || 'Nog geen metingen beschikbaar.');
   } catch (error) {
     message.textContent = error.message;
