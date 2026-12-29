@@ -55,32 +55,35 @@ GITHUB_UPDATE_LOCK = threading.Lock()
 def run_github_update():
     if not GITHUB_UPDATE_COMMAND:
         try:
-            commit = "1aa4d6f4f954949a4f2403283b2e254963ffc1c6"
-            expected = {
-                "nas.py": "6E75849BCFAC8BDF4608D026EE04FA3DB2469AC94ECB688582808B5B85170900",
-                "nas.html": "AFF66741608627975312DFBA556335DFB898C7415528FCDA36C4581224D08357",
-                "hub_address.py": "3876DF97F8B115189EE87594868F23A9D11F3AB5F62F7FC65A3D7EEB1D321839",
-                "offline_video.py": "BDFE0E4ACF7DED5209BAD111C7F291F3B770EFFCFFD52A2C049CC74931822502",
-            }
-            archive_url = f"https://codeload.github.com/geelbusje/Speedcamera/zip/{commit}"
-            package = zipfile.ZipFile(io.BytesIO(urlopen(archive_url, timeout=60).read()))
-            target = ROOT / "speedcamera-update"
-            target.mkdir(parents=True, exist_ok=True)
-            package.extractall(target)
-            source = next(target.glob("Speedcamera-main"))
-            for name in ("nas.py", "nas.html", "hub_address.py", "offline_video.py"):
-                candidate = source / name
-                digest = hashlib.sha256(candidate.read_bytes()).hexdigest().upper()
-                if digest != expected[name]:
-                    raise ValueError(f"SHA-controle mislukt voor {name}")
-                temporary = ROOT / (name + ".update")
-                candidate.replace(temporary)
-                temporary.replace(ROOT / name)
+            from urllib.request import Request
+            import tempfile
+            headers = {"User-Agent": "Speedcamera-QNAP/2"}
+            def download(url):
+                with urlopen(Request(url, headers=headers), timeout=30) as response:
+                    return response.read()
+            commit = json.loads(download("https://api.github.com/repos/geelbusje/Speedcamera/commits/main"))["sha"]
+            if not re.fullmatch(r"[0-9a-f]{40}", commit):
+                raise ValueError("Ongeldige GitHub-revisie")
+            target = Path(__file__).resolve().parent
+            files = ("nas.py", "nas.html", "hub_address.py", "offline_video.py")
+            with tempfile.TemporaryDirectory(dir=target) as staging:
+                for name in files:
+                    content = download(f"https://raw.githubusercontent.com/geelbusje/Speedcamera/{commit}/{name}")
+                    if not content or len(content) > 1024 * 1024:
+                        raise ValueError(f"Ongeldig bestand: {name}")
+                    if name.endswith(".py"):
+                        compile(content, name, "exec")
+                    elif b"Fotogalerij" not in content and b"gallery" not in content:
+                        raise ValueError("Ongeldige galerijpagina")
+                    (Path(staging) / name).write_bytes(content)
+                for name in files:
+                    os.replace(Path(staging) / name, target / name)
+            (target / "REVISION").write_text(commit, encoding="ascii")
             with GITHUB_UPDATE_LOCK:
                 github_update.update(running=False, finished=time.time(), ok=True,
-                                     output="GitHub-update voltooid. Service wordt opnieuw gestart.")
+                                     output="Laatste GitHub-versie geïnstalleerd. Service herstart.")
             time.sleep(1)
-            os.execv(sys.executable, [sys.executable, str(ROOT / "nas.py")])
+            os.execv(sys.executable, [sys.executable, str(target / "nas.py")])
         except Exception as error:
             with GITHUB_UPDATE_LOCK:
                 github_update.update(running=False, finished=time.time(), ok=False, output=str(error))
@@ -1391,6 +1394,11 @@ class Page(BaseHTTPRequestHandler):
 
 
 def site_version(root):
+    revision_file = root / "REVISION"
+    if revision_file.is_file():
+        revision = revision_file.read_text(encoding="ascii").strip()
+        if re.fullmatch(r"[0-9a-f]{40}", revision):
+            return revision[:12]
     import subprocess
     try:
         def git(*args):
