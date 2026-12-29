@@ -8,6 +8,7 @@ import sqlite3
 import re
 import sys
 import threading
+from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(os.environ.get("SITE_DIR", "/site"))
 API = "https://api.github.com/repos/geelbusje/Speedcamera/commits/main"
@@ -21,6 +22,40 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def do_GET(self):
+        route = urlsplit(self.path)
+        if route.path in ("/gallery", "/statistics"):
+            database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
+            if not database.is_file():
+                return self.reply(200, {"photos": [], "total": 0} if route.path == "/gallery" else {"total": 0, "measured": 0, "hours": [], "directions": [], "bands": []})
+            try:
+                query = parse_qs(route.query)
+                page = max(0, min(1000000, int(query.get("page", ["0"])[0])))
+                with sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5) as db:
+                    if route.path == "/gallery":
+                        names = sorted((p.name for p in Path("/data/fotos").glob("*.jpg")
+                                        if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", p.name)), reverse=True)
+                        selected = names[page * 40:(page + 1) * 40]
+                        details = {}
+                        if selected:
+                            placeholders = ",".join("?" for _ in selected)
+                            details = {row[0]: (row[1], row[2]) for row in db.execute(
+                                "SELECT name, speed, direction FROM measurement WHERE name IN (" + placeholders + ")", selected)}
+                        return self.reply(200, {"total": len(names), "photos": [
+                            {"name": name, "photo": "/vehicle-photo/" + name, "time": name[:15],
+                             "speed": details.get(name, (None, None))[0],
+                             "direction": details.get(name, (None, None))[1]} for name in selected]})
+                    total, measured, avg, low, high = db.execute(
+                        "SELECT count(*), count(speed), avg(speed), min(speed), max(speed) FROM measurement").fetchone()
+                    hours = db.execute("SELECT substr(name,1,11), count(*) FROM measurement GROUP BY 1 ORDER BY 1 DESC LIMIT 48").fetchall()
+                    directions = db.execute("SELECT direction, count(*) FROM measurement GROUP BY direction").fetchall()
+                    bands = db.execute("""SELECT count(CASE WHEN speed < 25 THEN 1 END),
+                        count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END),
+                        count(CASE WHEN speed > 35 THEN 1 END) FROM measurement""").fetchone()
+                    return self.reply(200, {"total": total, "measured": measured, "average": avg,
+                        "minimum": low, "maximum": high, "hours": list(reversed(hours)),
+                        "directions": directions, "bands": bands})
+            except (ValueError, OSError, sqlite3.Error) as error:
+                return self.reply(503, {"message": "Gegevens tijdelijk niet beschikbaar: " + str(error)})
         if self.path.startswith("/vehicle-photo/"):
             name = self.path.removeprefix("/vehicle-photo/")
             if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", name):

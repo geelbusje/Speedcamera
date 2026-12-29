@@ -140,3 +140,105 @@ async function loadCalibration() {
 }
 loadCalibration().catch(error => { pointStatus.textContent = error.message; });
 
+
+
+const galleryGrid = document.querySelector('#gallery-grid');
+const viewer = document.querySelector('#photo-viewer');
+let galleryPage = 0, galleryItems = [], galleryTotal = 0, photoIndex = 0, galleryRequest = 0;
+const byId = id => document.getElementById(id);
+async function loadGallery() {
+  const request = ++galleryRequest;
+  try {
+    const response = await fetch('/gallery?page=' + galleryPage, {cache:'no-store'});
+    if (!response.ok) throw new Error('Galerij tijdelijk niet bereikbaar.');
+    const data = await response.json();
+    if (request !== galleryRequest) return;
+    galleryItems = data.photos;
+    galleryTotal = data.total;
+    galleryGrid.replaceChildren(...galleryItems.map((item, index) => {
+      const button = document.createElement('button');
+      const img = document.createElement('img');
+      img.src = item.photo; img.alt = 'Passagefoto'; img.loading = 'lazy';
+      const time = document.createElement('span');
+      time.textContent = formatMeasurementTime(item.time);
+      const speed = document.createElement('strong');
+      speed.textContent = item.speed == null ? 'Snelheid onbekend' : item.speed + ' km/u';
+      button.append(img, time, speed);
+      button.onclick = () => { photoIndex = index; showPhoto(); if (!viewer.open) viewer.showModal(); };
+      return button;
+    }));
+    byId('gallery-page').textContent = 'Pagina ' + (galleryPage + 1) + ' · ' + galleryTotal + ' foto’s';
+    byId('gallery-newer').disabled = galleryPage === 0;
+    byId('gallery-older').disabled = (galleryPage + 1) * 40 >= galleryTotal;
+    if (!galleryItems.length) galleryGrid.textContent = 'Nog geen opgeslagen passagefoto’s.';
+  } catch (error) { byId('gallery-page').textContent = error.message; }
+}
+function showPhoto() {
+  const item = galleryItems[photoIndex];
+  if (!item) return;
+  byId('photo-large').src = item.photo;
+  byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time);
+  byId('photo-prev').disabled = photoIndex === 0 && galleryPage === 0;
+  byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
+}
+async function adjacent(step) {
+  const next = photoIndex + step;
+  if (next >= 0 && next < galleryItems.length) photoIndex = next;
+  else if (next < 0 && galleryPage > 0) {
+    galleryPage--; await loadGallery(); photoIndex = galleryItems.length - 1;
+  } else if (next >= galleryItems.length && (galleryPage + 1) * 40 < galleryTotal) {
+    galleryPage++; await loadGallery(); photoIndex = 0;
+  }
+  showPhoto();
+}
+byId('gallery-newer').onclick = () => { if (galleryPage > 0) { galleryPage--; loadGallery(); } };
+byId('gallery-older').onclick = () => { if ((galleryPage + 1) * 40 < galleryTotal) { galleryPage++; loadGallery(); } };
+byId('photo-prev').onclick = () => adjacent(-1);
+byId('photo-next').onclick = () => adjacent(1);
+byId('photo-close').onclick = () => viewer.close();
+document.addEventListener('keydown', event => {
+  if (viewer.open && ['ArrowLeft','ArrowRight'].includes(event.key)) {
+    event.preventDefault(); adjacent(event.key === 'ArrowLeft' ? -1 : 1);
+  }
+});
+function bars(id, values) {
+  const box = byId(id), max = Math.max(1, ...values.map(v => v[1]));
+  box.replaceChildren(...values.map(([label, count]) => {
+    const row = document.createElement('div'); row.className = 'bar-row';
+    const name = document.createElement('span'); name.textContent = label;
+    const track = document.createElement('div'); track.className = 'bar-track';
+    const fill = document.createElement('div'); fill.className = 'bar-fill';
+    fill.style.width = count / max * 100 + '%'; track.append(fill);
+    const number = document.createElement('span'); number.textContent = count.toLocaleString('nl-NL');
+    row.append(name, track, number); return row;
+  }));
+}
+async function loadStatistics() {
+  try {
+    const response = await fetch('/statistics', {cache:'no-store'});
+    if (!response.ok) throw new Error('Statistieken tijdelijk niet beschikbaar.');
+    const stats = await response.json();
+    const speed = value => value == null ? '—' : Number(value).toLocaleString('nl-NL', {maximumFractionDigits:1}) + ' km/u';
+    const over = stats.bands?.[2] || 0;
+    const metrics = [['Metingen', stats.total], ['Gemiddeld', speed(stats.average)],
+      ['Minimum', speed(stats.minimum)], ['Maximum', speed(stats.maximum)],
+      ['Boven 35 km/u', stats.measured ? (100 * over / stats.measured).toLocaleString('nl-NL', {maximumFractionDigits:1}) + '%' : '—']];
+    byId('metrics').replaceChildren(...metrics.map(([label, value]) => {
+      const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
+      title.textContent = label; number.textContent = value; card.append(title, number); return card;
+    }));
+    bars('band-chart', ['Onder 25','25–35','Boven 35'].map((label, i) => [label, stats.bands?.[i] || 0]));
+    bars('direction-chart', stats.directions || []);
+    const hours = stats.hours || [], max = Math.max(1, ...hours.map(h => h[1]));
+    const plot = document.createElement('div'); plot.className = 'hour-bars';
+    for (const [hour, count] of hours) {
+      const col = document.createElement('div');
+      col.style.height = (100 * count / max) + '%'; col.title = hour + ': ' + count;
+      plot.append(col);
+    }
+    byId('hour-chart').replaceChildren(plot);
+    byId('analysis-status').textContent = 'Uurgrafiek toont de laatste 48 actieve uren.';
+  } catch (error) { byId('analysis-status').textContent = error.message; }
+}
+loadGallery(); loadStatistics();
+setInterval(() => { if (!viewer.open && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);
