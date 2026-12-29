@@ -933,7 +933,7 @@ async function loadMeasurements() {
         const rows = document.createDocumentFragment()
         for (const measurement of measurements) {
             const row = rows.appendChild(document.createElement('tr'))
-            const date = passageDate(measurement.name).toLocaleString('nl-NL')
+            const date = passageDate(measurement.name).toLocaleString('nl-NL', {timeZone:'Europe/Amsterdam'})
             const values = [date, measurement.speed + ' km/h', measurement.channel,
                 measurement.direction?.replace('-', ' → '), measurement.dark == null ? '—' : measurement.dark ? 'Nachtstand' : 'Daglicht',
                 measurement.vehicle, measurement.color]
