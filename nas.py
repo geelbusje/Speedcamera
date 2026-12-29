@@ -1,3 +1,4 @@
+-
 import hashlib
 import io
 import json
@@ -12,6 +13,7 @@ import shlex
 import sys
 import threading
 import time
+import zipfile
 from collections import deque
 from dataclasses import dataclass
 from datetime import datetime, timezone
@@ -52,16 +54,42 @@ github_update = {"running": False, "started": None, "finished": None, "ok": None
 GITHUB_UPDATE_LOCK = threading.Lock()
 
 def run_github_update():
+    if not GITHUB_UPDATE_COMMAND:
+        try:
+            commit = "1aa4d6f4f954949a4f2403283b2e254963ffc1c6"
+            expected = {
+                "nas.py": "6E75849BCFAC8BDF4608D026EE04FA3DB2469AC94ECB688582808B5B85170900",
+                "nas.html": "AFF66741608627975312DFBA556335DFB898C7415528FCDA36C4581224D08357",
+                "hub_address.py": "3876DF97F8B115189EE87594868F23A9D11F3AB5F62F7FC65A3D7EEB1D321839",
+                "offline_video.py": "BDFE0E4ACF7DED5209BAD111C7F291F3B770EFFCFFD52A2C049CC74931822502",
+            }
+            archive_url = f"https://codeload.github.com/geelbusje/Speedcamera/zip/{commit}"
+            package = zipfile.ZipFile(io.BytesIO(urlopen(archive_url, timeout=60).read()))
+            target = ROOT / "speedcamera-update"
+            target.mkdir(parents=True, exist_ok=True)
+            package.extractall(target)
+            source = next(target.glob("Speedcamera-main"))
+            for name in ("nas.py", "nas.html", "hub_address.py", "offline_video.py"):
+                candidate = source / name
+                digest = hashlib.sha256(candidate.read_bytes()).hexdigest().upper()
+                if digest != expected[name]:
+                    raise ValueError(f"SHA-controle mislukt voor {name}")
+                temporary = ROOT / (name + ".update")
+                candidate.replace(temporary)
+                temporary.replace(ROOT / name)
+            with GITHUB_UPDATE_LOCK:
+                github_update.update(running=False, finished=time.time(), ok=True,
+                                     output="GitHub-update voltooid. Service wordt opnieuw gestart.")
+            time.sleep(1)
+            os.execv(sys.executable, [sys.executable, str(ROOT / "nas.py")])
+        except Exception as error:
+            with GITHUB_UPDATE_LOCK:
+                github_update.update(running=False, finished=time.time(), ok=False, output=str(error))
+        return
     try:
-        boot = Path("/data/qnap_boot.py")
-        scope = {"__name__": "qnap_updater"}
-        exec(compile(boot.read_text(encoding="utf-8"), str(boot), "exec"), scope)
-        scope["install"]()
+        completed = subprocess.run(shlex.split(GITHUB_UPDATE_COMMAND), capture_output=True, text=True, timeout=300, check=False)
         with GITHUB_UPDATE_LOCK:
-            github_update.update(running=False, finished=time.time(), ok=True,
-                                 output="GitHub-versie geïnstalleerd; site herstart.")
-        time.sleep(1)
-        os.execv(sys.executable, [sys.executable, str(Path("/data/app/nas.py"))])
+            github_update.update(running=False, finished=time.time(), ok=completed.returncode == 0, output=(completed.stdout + "\n" + completed.stderr).strip()[-12000:] or "Geen uitvoer.")
     except Exception as error:
         with GITHUB_UPDATE_LOCK:
             github_update.update(running=False, finished=time.time(), ok=False, output=str(error))
@@ -925,8 +953,8 @@ def connect(user, password):
                             message = (
                                 ("Alleen bewegingsmeting zonder foto's." if config else "Stel de meetlijnen in.")
                                 if recognition is None else
-                                ("Licht meten…" if light.dark is None else
-                                 ("Nachtstand" if dark else "Daglicht") + " · Voertuigen volgen tussen de meetlijnen.") if config else
+                                ("Licht meten." if light.dark is None else
+                                 ("Nachtstand" if dark else "Daglicht") + " � Voertuigen volgen tussen de meetlijnen.") if config else
                                 "Sla de meetlijnen en afstand op om te meten."
                             )
                         if last_preview == -math.inf:
@@ -1140,15 +1168,32 @@ class Page(BaseHTTPRequestHandler):
             return self.reply(json.dumps({"measurements": entries, "more": False}).encode(),
                               "application/json")
         if url.path == "/metingen":
-            before = parse_qs(url.query).get("voor", ["~"])[0]
+            query = parse_qs(url.query)
+            before = query.get("voor", ["~"])[0]
             if before != "~" and not PHOTO_NAME.fullmatch(before):
                 return self.send_error(400)
+            clauses = ["m.name < ?"]
+            params = [before]
+            search = query.get("zoek", [""])[0].strip()
+            if search:
+                clauses.append("lower(m.name || ' ' || coalesce(m.channel,'') || ' ' || coalesce(m.direction,'') || ' ' || coalesce(p.color,'') || ' ' || coalesce(p.vehicle,'')) LIKE ?")
+                params.append('%' + search.lower() + '%')
+            for key, op in (("min", ">="), ("max", "<=")):
+                value = query.get(key, [""])[0]
+                if value:
+                    try: float(value)
+                    except ValueError: return self.send_error(400)
+                    clauses.append(f"m.speed {op} ?")
+                    params.append(float(value))
+            if query.get("foto", [""])[0] in ("0", "1"):
+                clauses.append("(p.name IS NOT NULL) = ?")
+                params.append(int(query["foto"][0]))
             with PHOTO_LOCK:
                 entries = [dict(row) for row in archive.execute("""SELECT m.name, m.speed, m.channel,
                     m.direction, m.dark, m.photo_status, p.name IS NOT NULL AS photo, p.color, p.vehicle
                     FROM measurement m LEFT JOIN photo p ON p.name = m.name
-                    WHERE m.name < ? ORDER BY m.name DESC LIMIT ?""",
-                    (before, PHOTO_PAGE_SIZE + 1))]
+                    WHERE """ + " AND ".join(clauses) + " ORDER BY m.name DESC LIMIT ?",
+                    (*params, PHOTO_PAGE_SIZE + 1))]
             return self.reply(json.dumps({"measurements": entries[:PHOTO_PAGE_SIZE],
                                           "more": len(entries) > PHOTO_PAGE_SIZE}).encode(),
                               "application/json")
@@ -1216,6 +1261,14 @@ class Page(BaseHTTPRequestHandler):
         if self.path != "/instellingen/login" and not self.authorized():
             return self.send_error(403)
         try:
+            if self.path == "/github-update":
+                with GITHUB_UPDATE_LOCK:
+                    if github_update["running"]:
+                        return self.reply(json.dumps(github_update).encode(), "application/json", 202)
+                    github_update.update(running=True, started=time.time(), finished=None,
+                                         ok=None, output="GitHub-update gestart.")
+                threading.Thread(target=run_github_update, daemon=True).start()
+                return self.reply(json.dumps(github_update).encode(), "application/json", 202)
             if self.path == "/video-import":
                 return video_import.upload(self)
             if self.path == "/video-stop":
@@ -1329,9 +1382,6 @@ class Page(BaseHTTPRequestHandler):
 
 def site_version(root):
     import subprocess
-    revision = root / "REVISION"
-    if revision.exists():
-        return revision.read_text(encoding="ascii").strip()[:12]
     try:
         def git(*args):
             return subprocess.check_output(
