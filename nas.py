@@ -42,7 +42,7 @@ sessions = {}
 login_attempts = {}
 SESSION_SECONDS = 8 * 60 * 60
 PHOTO_LIMIT = 100_000_000_000
-PHOTO_PAGE_SIZE = 30
+PHOTO_PAGE_SIZE = 40
 PHOTO_LOCK = threading.Lock()
 COLORS = ("Onbekend", "Wit", "Zwart", "Grijs", "Zilver", "Rood", "Blauw", "Groen",
           "Geel", "Oranje", "Bruin", "Beige", "Overig")
@@ -952,8 +952,8 @@ def connect(user, password):
                             message = (
                                 ("Alleen bewegingsmeting zonder foto's." if config else "Stel de meetlijnen in.")
                                 if recognition is None else
-                                ("Licht meten." if light.dark is None else
-                                 ("Nachtstand" if dark else "Daglicht") + " � Voertuigen volgen tussen de meetlijnen.") if config else
+                                ("Licht meten…" if light.dark is None else
+                                 ("Nachtstand" if dark else "Daglicht") + " · Voertuigen volgen tussen de meetlijnen.") if config else
                                 "Sla de meetlijnen en afstand op om te meten."
                             )
                         if last_preview == -math.inf:
@@ -1222,15 +1222,23 @@ class Page(BaseHTTPRequestHandler):
                               count(CASE WHEN speed > 35 THEN 1 END) AS above35
                        FROM """ + PHOTO_SOURCE + " WHERE " + period + " GROUP BY vehicle, color", params
                 )]
-                overall = dict(archive.execute("""SELECT count(*) AS measured, avg(speed) AS average,
+                overall = dict(archive.execute("""SELECT count(speed) AS measured, avg(speed) AS average, max(speed) AS maximum,
                     count(CASE WHEN speed < 25 THEN 1 END) AS under25,
                     count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END) AS from25to35,
                     count(CASE WHEN speed > 35 THEN 1 END) AS above35
                     FROM """ + MEASURE_SOURCE + " WHERE " + period, params).fetchone())
+                hours = [dict(row) for row in archive.execute(
+                    "SELECT substr(name,1,8) || 'T' || substr(name,10,2) AS bucket, count(*) AS count FROM " +
+                    MEASURE_SOURCE + " WHERE " + period +
+                    " GROUP BY bucket ORDER BY bucket DESC LIMIT 48", params)]
+                for row in hours:
+                    bucket = row.pop("bucket")
+                    row["hour"] = f"{bucket[:4]}-{bucket[4:6]}-{bucket[6:8]}T{bucket[9:11]}:00:00Z"
+                hours.reverse()
                 used, eligible = archive.execute(
                     "SELECT coalesce(sum(size), 0), count(CASE WHEN speed < 25 THEN 1 END) FROM photo"
                 ).fetchone()
-            result = {"counts": counts, "overall": overall, "bytes": used, "eligible": eligible, "limit": PHOTO_LIMIT,
+            result = {"counts": counts, "overall": overall, "hours": hours, "bytes": used, "eligible": eligible, "limit": PHOTO_LIMIT,
                       "colors": COLORS, "vehicles": VEHICLES}
             return self.reply(json.dumps(result).encode(), "application/json")
         name = self.path.removeprefix("/fotos/")
