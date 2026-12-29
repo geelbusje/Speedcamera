@@ -1222,11 +1222,14 @@ class Page(BaseHTTPRequestHandler):
                               count(CASE WHEN speed > 35 THEN 1 END) AS above35
                        FROM """ + PHOTO_SOURCE + " WHERE " + period + " GROUP BY vehicle, color", params
                 )]
-                overall = dict(archive.execute("""SELECT count(speed) AS measured, avg(speed) AS average, max(speed) AS maximum,
+                overall = dict(archive.execute("""SELECT count(speed) AS measured, avg(speed) AS average, min(speed) AS minimum, max(speed) AS maximum,
                     count(CASE WHEN speed < 25 THEN 1 END) AS under25,
                     count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END) AS from25to35,
                     count(CASE WHEN speed > 35 THEN 1 END) AS above35
                     FROM """ + MEASURE_SOURCE + " WHERE " + period, params).fetchone())
+                directions = [dict(row) for row in archive.execute(
+                    "SELECT direction, count(*) AS count, count(speed) AS measured, avg(speed) AS average FROM "
+                    + MEASURE_SOURCE + " WHERE " + period + " GROUP BY direction", params)]
                 hours = [dict(row) for row in archive.execute(
                     "SELECT substr(name,1,8) || 'T' || substr(name,10,2) AS bucket, count(*) AS count FROM " +
                     MEASURE_SOURCE + " WHERE " + period +
@@ -1238,7 +1241,7 @@ class Page(BaseHTTPRequestHandler):
                 used, eligible = archive.execute(
                     "SELECT coalesce(sum(size), 0), count(CASE WHEN speed < 25 THEN 1 END) FROM photo"
                 ).fetchone()
-            result = {"counts": counts, "overall": overall, "hours": hours, "bytes": used, "eligible": eligible, "limit": PHOTO_LIMIT,
+            result = {"counts": counts, "overall": overall, "hours": hours, "directions": directions, "bytes": used, "eligible": eligible, "limit": PHOTO_LIMIT,
                       "colors": COLORS, "vehicles": VEHICLES}
             return self.reply(json.dumps(result).encode(), "application/json")
         name = self.path.removeprefix("/fotos/")
