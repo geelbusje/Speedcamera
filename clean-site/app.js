@@ -1,3 +1,23 @@
+// Store the preferred theme on this device only; no server or database writes.
+const themeKey = 'speedcamera-theme';
+const themeButtons = {light: document.querySelector('#theme-light'), dark: document.querySelector('#theme-dark')};
+function setTheme(theme, remember = false) {
+  const selected = theme === 'light' ? 'light' : 'dark';
+  document.documentElement.dataset.theme = selected;
+  for (const [name, button] of Object.entries(themeButtons)) {
+    button.setAttribute('aria-pressed', String(name === selected));
+  }
+  if (remember) {
+    try { localStorage.setItem(themeKey, selected); } catch { /* Theme still works without storage. */ }
+  }
+}
+let savedTheme = null;
+try { savedTheme = localStorage.getItem(themeKey); } catch { /* Keep dark as default. */ }
+setTheme(savedTheme);
+for (const [name, button] of Object.entries(themeButtons)) {
+  button.addEventListener('click', () => setTheme(name, true));
+}
+
 const button = document.querySelector('#update');
 const status = document.querySelector('#status');
 const version = document.querySelector('#version');
@@ -77,7 +97,7 @@ async function showMeasurements() {
       row.style.cssText = 'list-style:none; margin:12px 0; overflow:hidden; border-radius:12px; background:rgba(128,128,128,.10)';
       const label = document.createElement('div');
       label.style.cssText = 'padding:10px 8px; font-size:1.1rem; font-weight:700; white-space:nowrap; box-sizing:border-box; overflow:hidden';
-      if (Number(item.speed) > 35) label.style.color = '#ff456c';
+      if (Number(item.speed) > 35) label.classList.add('measurement-over-limit');
       const labelText = document.createElement('span');
       labelText.style.display = 'inline-block';
       labelText.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${directionName(item)}`;
@@ -355,7 +375,6 @@ function renderHourSpeeds() {
   const box = byId('hour-speed-chart');
   hideChartTooltip();
   const direction = hourDirection.value;
-  const color = direction === 'in' ? '#5db9f3' : '#ff6175';
   const entries = hourlySpeeds.map(row => ({hour:row.hour, ...row[direction]}));
   if (!entries.length) {
     box.textContent = 'Geen uurgegevens beschikbaar.';
@@ -372,7 +391,7 @@ function renderHourSpeeds() {
     yAxis.append(label);
   }
   const plot = document.createElement('div'); plot.className = 'speed-profile-plot';
-  plot.style.setProperty('--profile-color', color);
+  plot.dataset.direction = direction;
   const ns = 'http://www.w3.org/2000/svg';
   const svg = document.createElementNS(ns, 'svg');
   svg.setAttribute('viewBox','0 0 240 100'); svg.setAttribute('preserveAspectRatio','none');
@@ -398,7 +417,7 @@ function renderHourSpeeds() {
       'Aantal snelheidsmetingen: ' + numberFormat.format(row.count || 0)]);
     plot.append(slot);
   }
-  path.setAttribute('d',line); path.setAttribute('fill','none'); path.setAttribute('stroke',color);
+  path.setAttribute('d',line); path.setAttribute('fill','none'); 
   path.setAttribute('stroke-width','2.5'); path.setAttribute('vector-effect','non-scaling-stroke');
   svg.append(path); plot.prepend(svg);
   inner.append(yAxis,plot,labels); box.replaceChildren(inner);
