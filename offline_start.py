@@ -16,7 +16,9 @@ def main():
         import av
         from PIL import Image
         import cv2
-    except ImportError as error:
+        from zoneinfo import ZoneInfo
+        ZoneInfo('Europe/Amsterdam')
+    except (ImportError, KeyError) as error:
         print(f'Lokale software ontbreekt: {error}. Zie OFFLINE-VIDEO.md. Er wordt niets gedownload.')
         return 1
     key_path = root / 'offline-access.txt'
