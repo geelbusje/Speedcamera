@@ -8,6 +8,16 @@ import sqlite3
 import re
 import sys
 import threading
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
+
+
+def measurement_time(name):
+    try:
+        stamp = datetime.strptime(name[:15], "%Y%m%dT%H%M%S").replace(tzinfo=timezone.utc)
+        return stamp.astimezone(ZoneInfo("Europe/Amsterdam")).strftime("%d-%m-%Y %H:%M:%S")
+    except ValueError:
+        return name[:15]
 from urllib.parse import urlsplit, parse_qs
 
 ROOT = Path(os.environ.get("SITE_DIR", "/site"))
@@ -87,7 +97,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
                     ).fetchall()
                 return self.reply(200, {"measurements": [
-                    {"time": row[0][:15], "speed": row[1], "direction": row[2],
+                    {"time": measurement_time(row[0]), "speed": row[1], "direction": row[2],
                      "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and (Path("/data/fotos") / row[0]).is_file() else None} for row in rows
                 ]})
             except sqlite3.Error as error:
