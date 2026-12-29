@@ -32,6 +32,15 @@ button.addEventListener('click', async () => {
 
 showVersion();
 
+function formatMeasurementTime(value) {
+  const match = /^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})$/.exec(String(value ?? ''));
+  if (!match) return value || 'Tijd onbekend';
+  const [, year, month, day, hour, minute, second] = match;
+  const months = ['januari', 'februari', 'maart', 'april', 'mei', 'juni', 'juli', 'augustus', 'september', 'oktober', 'november', 'december'];
+  if (!months[Number(month) - 1]) return value;
+  return `${Number(day)} ${months[Number(month) - 1]} ${year} – ${hour}:${minute}:${second}`;
+}
+
 async function showMeasurements() {
   const list = document.querySelector('#measurements');
   const message = document.querySelector('#measurements-status');
@@ -45,7 +54,7 @@ async function showMeasurements() {
       const label = document.createElement('div');
       label.style.cssText = 'padding:12px; font-size:1.1rem; font-weight:700';
       if (Number(item.speed) > 35) label.style.color = '#ff456c';
-      label.textContent = `${item.speed} km/u · ${item.time} · ${item.direction || 'richting onbekend'}`;
+      label.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${item.direction || 'richting onbekend'}`;
       if (item.photo) {
         const photo = document.createElement('img');
         photo.src = item.photo;
