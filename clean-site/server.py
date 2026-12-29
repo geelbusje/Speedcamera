@@ -5,6 +5,7 @@ from urllib.request import Request, urlopen
 import json
 import os
 import sqlite3
+import re
 import sys
 import threading
 
@@ -20,6 +21,22 @@ class Handler(SimpleHTTPRequestHandler):
         super().__init__(*args, directory=str(ROOT), **kwargs)
 
     def do_GET(self):
+        if self.path.startswith("/vehicle-photo/"):
+            name = self.path.removeprefix("/vehicle-photo/")
+            if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", name):
+                return self.send_error(404)
+            path = Path("/data/fotos") / name
+            try:
+                data = path.read_bytes()
+            except OSError:
+                return self.send_error(404)
+            self.send_response(200)
+            self.send_header("Content-Type", "image/jpeg")
+            self.send_header("Content-Length", str(len(data)))
+            self.send_header("Cache-Control", "private, max-age=300")
+            self.end_headers()
+            self.wfile.write(data)
+            return
         if self.path == "/calibration":
             path = Path("/data/metingen.json")
             values = json.loads(path.read_text()) if path.exists() else {}
@@ -35,7 +52,8 @@ class Handler(SimpleHTTPRequestHandler):
                         "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
                     ).fetchall()
                 return self.reply(200, {"measurements": [
-                    {"time": row[0][:15], "speed": row[1], "direction": row[2]} for row in rows
+                    {"time": row[0][:15], "speed": row[1], "direction": row[2],
+                     "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and (Path("/data/fotos") / row[0]).is_file() else None} for row in rows
                 ]})
             except sqlite3.Error as error:
                 return self.reply(503, {"measurements": [], "message": str(error)})
