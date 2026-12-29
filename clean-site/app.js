@@ -41,7 +41,25 @@ async function showMeasurements() {
     if (!response.ok) throw new Error(data.message || 'Metingen niet bereikbaar');
     list.replaceChildren(...data.measurements.map(item => {
       const row = document.createElement('li');
-      row.textContent = `${item.time} � ${item.speed} km/u � ${item.direction || 'richting onbekend'}`;
+      row.style.cssText = 'list-style:none; margin:12px 0; overflow:hidden; border-radius:12px; background:rgba(128,128,128,.10)';
+      const label = document.createElement('div');
+      label.style.cssText = 'padding:12px; font-size:1.1rem; font-weight:700';
+      if (Number(item.speed) > 35) label.style.color = '#ff456c';
+      label.textContent = `${item.speed} km/u · ${item.time} · ${item.direction || 'richting onbekend'}`;
+      if (item.photo) {
+        const photo = document.createElement('img');
+        photo.src = item.photo;
+        photo.alt = `Voertuig bij meting van ${item.speed} km/u`;
+        photo.loading = 'lazy';
+        photo.style.cssText = 'display:block;width:100%;height:auto;max-height:420px;object-fit:contain';
+        photo.onerror = () => { photo.replaceWith(document.createTextNode('Foto niet beschikbaar')); };
+        row.append(photo);
+      } else {
+        const note = document.createElement('small');
+        note.textContent = 'Geen opgeslagen foto bij deze meting';
+        row.append(note);
+      }
+      row.append(label);
       return row;
     }));
     message.textContent = data.measurements.length ? '' : (data.message || 'Nog geen metingen beschikbaar.');
