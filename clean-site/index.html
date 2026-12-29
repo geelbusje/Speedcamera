@@ -134,7 +134,7 @@
 </head>
 <body><main>
   <header><div class="header-top"><div class="tag">Street intelligence / 01</div>
-    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a id="admin-link" href="/admin/">Beheer</a><!--admin--><a href="#setup">Kalibreren</a><a href="#system">Systeem</a><button type="button" id="logout">Uitloggen</button><span id="logout-message" role="status"></span><!--/admin--></nav></header>
+    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a id="admin-link" href="/admin/">Beheer</a><!--admin--><a href="#setup">Kalibreren</a><a href="#system">Systeem</a><a href="#youtube">YouTube</a><button type="button" id="logout">Uitloggen</button><span id="logout-message" role="status"></span><!--/admin--></nav></header>
   <dialog id="login-dialog" aria-labelledby="login-title">
     <form id="login-form" action="/admin/login" method="post">
       <h2 id="login-title">Inloggen bij Beheer</h2>
@@ -216,6 +216,17 @@
   <!--admin--><section id="setup"><div class="eyebrow">02 / Kalibratie</div><h2>Meetpunten A en B</h2><div class="distance">11,6 <small>METER / A–B</small></div><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
-  <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer><!--/admin-->
+  <section id="youtube" style="grid-column:1/-1"><div class="eyebrow">03 / YouTube</div><h2>Koningstraat</h2>
+    <p>Passages boven <strong>35 km/u</strong> naar <strong>@HanomagLennard</strong>, als verborgen video. De preview is dezelfde snelheidsfoto als in de galerij. Iedereen met de link kan kijken.</p>
+    <p>Na activeren worden nieuwe passages geüpload. De bestaande opnames worden niet automatisch toegevoegd.</p>
+    <p id="youtube-status" role="status" aria-live="polite">YouTube-status laden.</p>
+    <label>Koppelbestand kiezen <input id="youtube-token" type="file" accept=".json,application/json"></label>
+    <button id="youtube-connect" type="button">Koppelbestand opslaan</button>
+    <button id="youtube-toggle" type="button" disabled>Uploads aanzetten</button>
+    <p><a href="https://github.com/geelbusje/Speedcamera/blob/main/YOUTUBE.md" target="_blank" rel="noopener">Hulp bij koppelen en starten</a></p>
+    <ul id="youtube-recent" aria-label="Recente YouTube-uploads"></ul>
+  </section>
+  <footer id="system"><div><div class="eyebrow">04 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer><!--/admin-->
 </main><script src="/app.js?v=access1" defer></script></body></html>
+
 

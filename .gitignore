@@ -3,3 +3,9 @@
 .python312/
 __pycache__/
 *.pyc
+youtube-token*.json
+client_secrets*.json
+client_secret*.json
+token.json
+youtube/
+

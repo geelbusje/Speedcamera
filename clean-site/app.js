@@ -35,7 +35,7 @@ async function adminRequest(path, options = {}) {
 
 if (!adminMode) {
   function checkLoginLink() {
-    if (['#beheer', '#setup', '#system'].includes(window.location.hash)) {
+    if (['#beheer', '#setup', '#system', '#youtube'].includes(window.location.hash)) {
       history.replaceState(null, '', '/');
       if (!loginDialog.open) loginDialog.showModal();
       passwordField.focus();
@@ -86,6 +86,56 @@ if (!adminMode) {
       document.getElementById('logout-message').textContent = 'Uitloggen mislukt. Probeer het opnieuw.';
     }
   };
+}
+
+if (adminMode) {
+  const ytStatus = document.getElementById('youtube-status');
+  const ytToggle = document.getElementById('youtube-toggle');
+  const ytConnect = document.getElementById('youtube-connect');
+  const ytFile = document.getElementById('youtube-token');
+  let ytEnabled = false;
+  function showYouTube(data) {
+    ytEnabled = data.enabled;
+    ytToggle.disabled = !data.linked;
+    ytToggle.textContent = data.enabled ? 'Uploads pauzeren' : 'Uploads aanzetten';
+    ytStatus.textContent = `${data.linked ? 'Koppelbestand opgeslagen.' : 'Google-koppeling nodig.'} ${data.message} ${data.done} gereed · ${data.pending} in de wachtrij.`;
+    const list = document.getElementById('youtube-recent');
+    list.replaceChildren();
+    for (const row of data.recent) {
+      const item = document.createElement('li');
+      const link = document.createElement('a');
+      link.href = 'https://www.youtube.com/watch?v=' + encodeURIComponent(row.video);
+      link.target = '_blank'; link.rel = 'noopener';
+      link.textContent = row.done ? 'Video in Koningstraat bekijken' : 'Video bekijken — preview of afspeellijst volgt';
+      item.append(link);
+      if (row.error) item.append(document.createTextNode(' · ' + row.error));
+      list.append(item);
+    }
+  }
+  async function youtubeRequest(path = 'youtube', value) {
+    const options = value === undefined ? {} : {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(value)};
+    const response = await adminRequest(path, options);
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.message || 'YouTube niet beschikbaar.');
+    showYouTube(data);
+  }
+  ytConnect.onclick = async () => {
+    ytConnect.disabled = true;
+    try {
+      const file = ytFile.files[0];
+      if (!file || file.size > 32768) throw new Error('Kies het koppelbestand youtube-token.json.');
+      await youtubeRequest('youtube-token', JSON.parse(await file.text()));
+      ytFile.value = '';
+    } catch (error) { ytStatus.textContent = error.message; }
+    finally { ytConnect.disabled = false; }
+  };
+  ytToggle.onclick = async () => {
+    ytToggle.disabled = true;
+    try { await youtubeRequest('youtube', {enabled:!ytEnabled}); }
+    catch (error) { ytStatus.textContent = error.message; ytToggle.disabled = false; }
+  };
+  youtubeRequest().catch(error => { ytStatus.textContent = error.message; });
+  setInterval(() => { if (!document.hidden) youtubeRequest().catch(() => {}); }, 30000);
 }
 
 if (adminMode) {
@@ -691,4 +741,5 @@ statisticsForm.addEventListener('reset', () => {
 });
 loadGallery(); loadStatistics(); loadTimeline();
 setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); loadTimeline(true); }, 30000);
+
 

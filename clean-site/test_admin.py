@@ -9,6 +9,7 @@ import os
 import secrets
 import sqlite3
 import tempfile
+import shutil
 import threading
 import time
 
@@ -58,6 +59,7 @@ class TestAdmin(TestCase):
         server.FAILURES.clear()
         self.record.unlink(missing_ok=True)
         self.password = secrets.token_urlsafe(24)
+        shutil.rmtree(self.data / 'youtube', ignore_errors=True)
 
     def request(self, path, method='GET', payload=None, cookie=None, origin=None):
         headers = {}
@@ -106,7 +108,7 @@ class TestAdmin(TestCase):
         page = self.request('/')[2]
         for marker in (b'id="gallery-grid"', b'id="analysis"', b'id="login-form"'):
             self.assertIn(marker, page)
-        for marker in (b'id="logout"', b'id="setup"', b'id="system"', b'id="measurements"'):
+        for marker in (b'id="logout"', b'id="setup"', b'id="system"', b'id="measurements"', b'id="youtube"'):
             self.assertNotIn(marker, page)
         self.assertEqual(json.loads(self.request('/summary')[2]), {'summary': {'count': 1, 'average': 42}})
         self.assertEqual(self.request('/admin/')[1]['Location'], '/#beheer')
@@ -114,14 +116,41 @@ class TestAdmin(TestCase):
 
     def test_private_resources_require_session_and_no_static_fallback(self):
         server.set_password(self.password)
-        for path in ('/admin/measurements', '/admin/version', '/admin/calibration', '/admin/sample.jpg'):
+        for path in ('/admin/measurements', '/admin/version', '/admin/calibration', '/admin/sample.jpg', '/admin/youtube'):
             self.assertEqual(self.request(path)[0], 401)
-        for path in ('/admin/github-update', '/admin/calibration', '/github-update', '/calibration'):
+        for path in ('/admin/github-update', '/admin/calibration', '/github-update', '/calibration', '/admin/youtube', '/admin/youtube-token'):
             self.assertEqual(self.request(path, 'POST', {})[0], 401)
         for path in ('/sample.jpg', '/version.json', '/server.py', '/measurements', '/version',
                      '/calibration', '/.speedcamera-admin.json', '/index.html.update'):
             self.assertEqual(self.request(path)[0], 404)
         self.assertEqual(self.request('/admin/sample.jpg', 'HEAD')[0], 501)
+
+    def test_youtube_setup_is_private_explicit_and_credentials_never_returned(self):
+        cookie = self.login()
+        initial = json.loads(self.request('/admin/youtube', cookie=cookie)[2])
+        self.assertFalse(initial['enabled'])
+        self.assertFalse(initial['linked'])
+        self.assertEqual(self.request('/admin/youtube', 'POST', {'enabled': True}, cookie)[0], 400)
+        token = {'client_id': 'placeholder.apps.googleusercontent.com', 'client_secret': 'test-client-value',
+                 'refresh_token': 'test-refresh-value', 'scopes': ['https://www.googleapis.com/auth/youtube.force-ssl',
+                                                                 'https://www.googleapis.com/auth/youtube.readonly'],
+                 'token_uri': 'https://untrusted.invalid/token'}
+        code, _, body = self.request('/admin/youtube-token', 'POST', token, cookie)
+        self.assertEqual(code, 200)
+        self.assertNotIn(token['client_secret'].encode(), body)
+        self.assertNotIn(token['refresh_token'].encode(), body)
+        token_file = self.data / 'youtube' / 'token.json'
+        self.assertEqual(token_file.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn('token_uri', json.loads(token_file.read_text()))
+        self.assertEqual(self.request('/admin/youtube', 'POST', {'enabled': True}, cookie, 'https://elsewhere.invalid')[0], 403)
+        self.assertEqual(self.request('/admin/youtube', 'POST', {'enabled': True}, cookie)[0], 200)
+        first = json.loads((self.data / 'youtube' / 'settings.json').read_text())
+        self.assertTrue(first['enabled'])
+        self.assertEqual(self.request('/admin/youtube', 'POST', {'enabled': False}, cookie)[0], 200)
+        self.assertEqual(self.request('/admin/youtube', 'POST', {'enabled': True}, cookie)[0], 200)
+        self.assertEqual(json.loads((self.data / 'youtube' / 'settings.json').read_text())['since'], first['since'])
+        for path in ('/youtube/token.json', '/admin/youtube/token.json', '/youtube/status.json'):
+            self.assertEqual(self.request(path, cookie=cookie)[0], 404)
 
     def test_authenticated_content_logout_and_post_origin(self):
         cookie = self.login()
@@ -180,3 +209,4 @@ class TestAdmin(TestCase):
                 self.assertEqual(writer.execute('SELECT count(*) FROM measurement').fetchone()[0], 3)
             finally:
                 writer.rollback()
+

@@ -400,6 +400,67 @@ AUTH_LOCK = threading.Lock()
 LOGIN_SLOT = threading.BoundedSemaphore(1)
 SESSIONS = {}
 FAILURES = deque(maxlen=30)
+YOUTUBE_LOCK = threading.Lock()
+
+
+def youtube_status():
+    root = DATA / "youtube"
+    def read(name):
+        try:
+            return json.loads((root / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+    settings, status = read("settings.json"), read("status.json")
+    # Never return the token, OAuth client secret, or resumable session URI.
+    recent = [{"video": row.get("video"), "done": bool(row.get("done")), "error": row.get("error")}
+              for row in status.get("recent", [])[:10]
+              if re.fullmatch(r"[A-Za-z0-9_-]{11}", row.get("video", ""))]
+    running = time.time() - status.get("updated", 0) < 120
+    return {"channel": "@HanomagLennard", "playlist": "Koningstraat", "threshold": 35,
+            "privacy": "unlisted", "enabled": settings.get("enabled") is True,
+            "linked": (root / "token.json").is_file(), "worker": running,
+            "message": status.get("message", "Uploadtaak nog niet gestart.") if running else "Uploadtaak nog niet gestart of niet bereikbaar.",
+            "pending": status.get("pending", 0), "done": status.get("done", 0), "recent": recent}
+
+
+def youtube_save(action, body):
+    root = DATA / "youtube"
+    root.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with YOUTUBE_LOCK:
+        if action == "token":
+            if not isinstance(body, dict):
+                raise ValueError("Kies het koppelbestand youtube-token.json.")
+            fields = ("client_id", "client_secret", "refresh_token")
+            if any(not isinstance(body.get(key), str) or not 1 <= len(body[key]) <= 4096 for key in fields):
+                raise ValueError("Ongeldig koppelbestand. Voer de Google-koppeling opnieuw uit.")
+            scopes = body.get("scopes", [])
+            if not isinstance(scopes, list) or not all(isinstance(scope, str) for scope in scopes):
+                raise ValueError("Ongeldige YouTube-rechten.")
+            if not ("https://www.googleapis.com/auth/youtube" in scopes or
+                    {"https://www.googleapis.com/auth/youtube.force-ssl", "https://www.googleapis.com/auth/youtube.readonly"} <= set(scopes)):
+                raise ValueError("Rechten voor kanaalcontrole en afspeellijsten ontbreken. Koppel opnieuw.")
+            # Only known credential fields; never accept arbitrary token/API endpoints.
+            value = {key: body[key] for key in fields}
+            value["scopes"] = scopes
+            path = root / "token.json"
+        else:
+            if not isinstance(body, dict) or type(body.get("enabled")) is not bool:
+                raise ValueError("Kies uploads aan of uit.")
+            path = root / "settings.json"
+            value = json.loads(path.read_text()) if path.exists() else {}
+            if body["enabled"] and not (root / "token.json").is_file():
+                raise ValueError("Koppel eerst het YouTube-kanaal.")
+            value["enabled"] = body["enabled"]
+            if body["enabled"] and not value.get("since"):
+                value["since"] = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ")
+        with tempfile.NamedTemporaryFile(mode="w", dir=root, delete=False) as file:
+            json.dump(value, file)
+        try:
+            os.chmod(file.name, 0o600)
+            os.replace(file.name, path)
+        finally:
+            Path(file.name).unlink(missing_ok=True)
+    return youtube_status()
 
 
 def password_digest(password, salt):
@@ -628,6 +689,8 @@ class Handler(BaseHTTPRequestHandler):
         if route.path == "/admin/version":
             path = ROOT / "version.json"
             return self.reply(200, json.loads(path.read_text()) if path.exists() else {"commit": "onbekend"})
+        if route.path == "/admin/youtube":
+            return self.reply(200, youtube_status())
         return self.send_error(404)
 
     def do_POST(self):
@@ -642,6 +705,15 @@ class Handler(BaseHTTPRequestHandler):
             with AUTH_LOCK:
                 SESSIONS.pop(self.session_token(), None)
             return self.reply(200, {"ok": True}, self.session_cookie(""))
+        if self.path in ("/admin/youtube", "/admin/youtube-token"):
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 32768 or self.headers.get_content_type() != "application/json":
+                    raise ValueError("Ongeldig koppelbestand of instelling.")
+                body = json.loads(self.rfile.read(size))
+                return self.reply(200, youtube_save("token" if self.path.endswith("-token") else "settings", body))
+            except (ValueError, KeyError, TypeError, RecursionError, OSError):
+                return self.reply(400, {"message": "Koppelen of opslaan mislukt. Controleer het koppelbestand en de YouTube-rechten."})
         if self.path == "/admin/calibration":
             try:
                 size = int(self.headers.get("Content-Length", "0"))
@@ -710,4 +782,5 @@ if __name__ == "__main__":
         configure_admin()
     else:
         ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
+
 

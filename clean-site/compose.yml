@@ -28,6 +28,27 @@ services:
       - python
       - -c
       - "import urllib.request;exec(urllib.request.urlopen('https://raw.githubusercontent.com/geelbusje/Speedcamera/main/qnap_boot.py').read())"
+  youtube:
+    image: python:3.12-slim
+    restart: unless-stopped
+    profiles: [youtube]
+    cpus: "0.5"
+    mem_limit: 384m
+    volumes:
+      - opslag:/data
+      - /share/Public/FTP-HomeHub:/video-source:ro
+    environment:
+      PYTHONUNBUFFERED: "1"
+      VIDEO_FOLDER: /video-source
+    command:
+      - sh
+      - -c
+      - >-
+        pip install --no-cache-dir av==16.0.1 Pillow tzdata
+        && python -c "import urllib.request;exec(urllib.request.urlopen('https://raw.githubusercontent.com/geelbusje/Speedcamera/main/youtube_boot.py').read())"
+    security_opt:
+      - no-new-privileges:true
 volumes:
   opslag:
+
 
