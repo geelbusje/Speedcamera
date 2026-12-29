@@ -43,12 +43,39 @@
 .bar-row:focus-visible{outline:2px solid #ff8794;outline-offset:3px;border-radius:4px}
 .chart-tooltip{position:fixed;z-index:20;max-width:calc(100vw - 16px);padding:10px 14px;border:1px solid #ff6175;border-radius:8px;background:#191a1f;color:#fff;box-shadow:0 6px 24px #0009;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;font-size:.85rem;line-height:1.55;font-variant-numeric:tabular-nums}
 .chart-tooltip[hidden]{display:none}
+/* A high-contrast instrument panel, matching the red Speedcamera theme. */
+.gallery-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:18px 0 24px}
+.gallery-summary article{position:relative;overflow:hidden;padding:clamp(12px,2.4vw,25px);border:1px solid #783344;border-radius:12px;background:linear-gradient(130deg,#381820,#211c24 72%);box-shadow:inset 4px 0 #ff4055}
+.gallery-summary article:nth-child(2){background:linear-gradient(130deg,#422026,#231b23 72%)}
+.gallery-summary article:after{content:"";position:absolute;right:-18px;top:-50px;width:145px;height:145px;border:20px solid #ff617512;border-radius:50%;pointer-events:none}
+.gallery-summary span{display:block;color:#ffb2bc;font-weight:750;font-size:.81rem}
+.gallery-summary strong{display:block;color:#fff;font-size:clamp(1.38rem,4vw,3rem);line-height:1.2;font-style:italic;letter-spacing:-.05em;font-variant-numeric:tabular-nums;margin:6px 0}
+.gallery-summary small{display:block;font-size:.72rem}
+.speed-profile{border-color:#783344!important;background:linear-gradient(140deg,#2c1a21,#22252d 58%)!important}
+.speed-profile-header{display:flex;align-items:start;gap:12px;justify-content:space-between;flex-wrap:wrap}
+.speed-profile-header select{font:inherit;font-size:.85rem;color:white;background:#17171d;border:1px solid #7f4852;border-radius:6px;padding:8px;max-width:100%}
+.speed-profile-scroll{overflow-x:auto;padding:8px 0 4px}
+.speed-profile-inner{min-width:560px;display:grid;grid-template-columns:67px minmax(0,1fr);grid-template-rows:190px auto;gap:8px}
+.speed-profile-y{display:flex;flex-direction:column;justify-content:space-between;text-align:right;color:#c5c6cf;font-size:.74rem;line-height:1}
+.speed-profile-plot{position:relative;display:flex;isolation:isolate;border-bottom:1px solid #7b515c;background:linear-gradient(to bottom,#ffffff14 1px,transparent 1px) 0 0/100% 25%}
+.speed-profile-plot svg{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.speed-profile-point{position:relative;min-width:0;flex:1;cursor:help;touch-action:pan-x pan-y;border-radius:4px}
+.speed-profile-point:focus-visible,.speed-profile-point:hover{outline:2px solid #ff8794;outline-offset:-2px;background:#ffffff0b}
+.speed-profile-dot{position:absolute;left:50%;top:var(--position);width:9px;height:9px;border-radius:50%;background:var(--profile-color);border:2px solid #22252d;transform:translate(-50%,-50%);box-shadow:0 0 9px var(--profile-color);pointer-events:none}
+.speed-profile-x{grid-column:2;display:grid;grid-template-columns:repeat(24,minmax(0,1fr));font-size:.72rem;color:#c5c6cf;text-align:center}
+.speed-profile-x span{white-space:nowrap;display:flex;justify-content:center}
+.speed-profile-note{margin:8px 0 0;font-size:.76rem;color:#c5c6cf}
+@media(max-width:420px){.gallery-summary{gap:8px}.gallery-summary strong{font-size:clamp(1.2rem,6vw,1.8rem)}.gallery-summary span{font-size:.74rem}}
 </style>
 </head>
 <body><main>
   <header><div class="tag">Street intelligence / 01</div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a href="#setup">Kalibreren</a><a href="#system">Systeem</a></nav></header>
   <section id="traffic" aria-label="Fotogalerij">
     <div class="eyebrow">01 / Passagearchief</div><h2>Fotogalerij</h2>
+    <div class="gallery-summary" aria-label="Alle metingen">
+      <article><span>Totaal aantal metingen</span><strong id="gallery-measurement-count">—</strong><small>Inclusief passages zonder foto</small></article>
+      <article><span>Gemiddelde snelheid</span><strong id="gallery-measurement-speed">—</strong><small>Over alle snelheidsmetingen</small></article>
+    </div>
     <p>Maximaal 40 foto's per pagina. Open een foto om door te bladeren.</p>
     <form id="gallery-filters" aria-label="Foto's zoeken en filteren">
       <label class="search-field">Zoeken<input name="q" type="search" maxlength="100" placeholder="Datum, tijd, snelheid, type, kleur…"></label>
@@ -84,6 +111,11 @@
     </div>
     <div class="chart-grid">
       <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode.</p><div id="hour-chart" class="hour-groups"></div></article>
+      <article class="wide speed-profile">
+        <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · 24 uur</h3><p class="chart-desc">Gemiddelde per uur van de dag binnen de gekozen periode (Nederlandse tijd).</p></div>
+        <label><select id="hour-speed-direction" aria-label="Rijrichting gemiddelde snelheid"><option value="all">Alle richtingen</option><option value="out">Afferden uit</option><option value="in">Afferden in</option></select></label></div>
+        <div id="hour-speed-chart" class="speed-profile-scroll"></div><p id="hour-speed-note" class="speed-profile-note">Wijs een uur aan of tik erop voor snelheid en aantal metingen.</p>
+      </article>
       <article><h3>Voertuigen per dag van de week</h3><p class="chart-desc">Totaal per weekdag binnen de periode.</p><div id="weekday-chart"></div></article>
       <article><h3>Voertuigen per rijrichting</h3><p class="chart-desc">Aantal passages per richting.</p><div id="direction-chart"></div></article>
       <article><h3>Snelheidsverdeling</h3><p class="chart-desc">Aantal voertuigen per snelheidsklasse (km/u).</p><div id="band-chart"></div></article>
@@ -99,4 +131,5 @@
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
   <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
-</main><script src="/app.js?v=traffic5" defer></script></body></html>
+</main><script src="/app.js?v=traffic6" defer></script></body></html>
+

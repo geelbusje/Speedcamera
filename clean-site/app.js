@@ -65,6 +65,12 @@ async function showMeasurements() {
     const response = await fetch('/measurements', {cache: 'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || 'Metingen niet bereikbaar');
+    const summary = data.summary;
+    if (summary) {
+      document.querySelector('#gallery-measurement-count').textContent = summary.count.toLocaleString('nl-NL');
+      document.querySelector('#gallery-measurement-speed').textContent = summary.average == null ? '—' :
+        summary.average.toLocaleString('nl-NL', {maximumFractionDigits: 1}) + ' km/u';
+    }
     measurementLabelObserver.disconnect();
     list.replaceChildren(...data.measurements.map(item => {
       const row = document.createElement('li');
@@ -275,7 +281,7 @@ function showChartTooltip(row, lines) {
   tooltipRow = row;
   chartTooltip.textContent = lines.join('\n');
   chartTooltip.hidden = false;
-  const anchor = row.querySelector('.bar-track').getBoundingClientRect();
+  const anchor = (row.querySelector('.bar-track, .speed-profile-dot') || row).getBoundingClientRect();
   const gap = 8;
   const width = chartTooltip.offsetWidth, height = chartTooltip.offsetHeight;
   const left = Math.max(gap, Math.min(anchor.left + anchor.width / 2 - width / 2,
@@ -343,6 +349,64 @@ function directionBars(id, entries, unit = '') {
   byId(id).replaceChildren(...entries.map(([label,value]) =>
     barRow(label, [value], max, unit, chartColors[chartDirections.indexOf(label)] || 'unknown')));
 }
+let hourlySpeeds = [];
+const hourDirection = byId('hour-speed-direction');
+function renderHourSpeeds() {
+  const box = byId('hour-speed-chart');
+  hideChartTooltip();
+  const direction = hourDirection.value;
+  const color = direction === 'in' ? '#5db9f3' : '#ff6175';
+  const entries = hourlySpeeds.map(row => ({hour:row.hour, ...row[direction]}));
+  if (!entries.length) {
+    box.textContent = 'Geen uurgegevens beschikbaar.';
+    return;
+  }
+  const maximum = Math.max(20, ...entries.map(row => row.average || 0));
+  const step = Math.max(5, Math.ceil(maximum / 20) * 5);
+  const ceiling = step * 4;
+  const inner = document.createElement('div'); inner.className = 'speed-profile-inner';
+  const yAxis = document.createElement('div'); yAxis.className = 'speed-profile-y';
+  for (let i = 4; i >= 0; i--) {
+    const label = document.createElement('span');
+    label.textContent = numberFormat.format(step*i) + (i === 4 ? ' km/u' : '');
+    yAxis.append(label);
+  }
+  const plot = document.createElement('div'); plot.className = 'speed-profile-plot';
+  plot.style.setProperty('--profile-color', color);
+  const ns = 'http://www.w3.org/2000/svg';
+  const svg = document.createElementNS(ns, 'svg');
+  svg.setAttribute('viewBox','0 0 240 100'); svg.setAttribute('preserveAspectRatio','none');
+  svg.setAttribute('aria-hidden','true');
+  const path = document.createElementNS(ns, 'path');
+  let line = '', connected = false;
+  const labels = document.createElement('div'); labels.className = 'speed-profile-x';
+  for (const row of entries) {
+    const slot = document.createElement('div'); slot.className = 'speed-profile-point';
+    const hour = String(row.hour).padStart(2,'0');
+    const label = document.createElement('span');
+    label.textContent = row.hour % 4 === 0 || row.hour === 23 ? hour + ':00' : '';
+    labels.append(label);
+    if (row.average != null) {
+      const y = 100 * (1 - row.average / ceiling);
+      line += (connected ? ' L ' : ' M ') + (row.hour * 10 + 5) + ' ' + y;
+      connected = true;
+      const dot = document.createElement('span'); dot.className = 'speed-profile-dot';
+      dot.style.setProperty('--position', y + '%'); slot.append(dot);
+    } else connected = false;
+    bindChartTooltip(slot, [hour + ':00–' + hour + ':59',
+      row.average == null ? 'Geen snelheidsmeting' : 'Gemiddelde snelheid: ' + numberFormat.format(row.average) + ' km/u',
+      'Aantal snelheidsmetingen: ' + numberFormat.format(row.count || 0)]);
+    plot.append(slot);
+  }
+  path.setAttribute('d',line); path.setAttribute('fill','none'); path.setAttribute('stroke',color);
+  path.setAttribute('stroke-width','2.5'); path.setAttribute('vector-effect','non-scaling-stroke');
+  svg.append(path); plot.prepend(svg);
+  inner.append(yAxis,plot,labels); box.replaceChildren(inner);
+  byId('hour-speed-note').textContent = entries.some(row => row.average != null)
+    ? 'Wijs een uur aan of tik erop voor snelheid en aantal metingen. Lege uren hebben geen metingen.'
+    : 'Geen snelheidsmetingen voor deze richting en periode.';
+}
+hourDirection.addEventListener('change', renderHourSpeeds);
 const statisticsForm = byId('statistics-filters');
 let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
 async function loadStatistics() {
@@ -363,6 +427,8 @@ async function loadStatistics() {
     }));
     hideChartTooltip();
     stackedBars('hour-chart', stats.hourBlocks || [], true);
+    hourlySpeeds = stats.hourSpeeds || [];
+    renderHourSpeeds();
     stackedBars('weekday-chart', stats.weekdays || []);
     stackedBars('band-chart', stats.speedBands || []);
     directionBars('direction-chart', stats.directions || []);
@@ -387,3 +453,4 @@ statisticsForm.addEventListener('reset', () => {
 });
 loadGallery(); loadStatistics();
 setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);
+

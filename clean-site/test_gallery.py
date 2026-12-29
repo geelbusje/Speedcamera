@@ -118,10 +118,37 @@ class GalleryTests(unittest.TestCase):
         self.assertEqual(sum(sum(row[1]) for row in stats['speedBands']), 5)
         self.assertEqual(self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})['total'], 3)
 
+    def test_hourly_average_weighted_and_direction_filtered(self):
+        # Local hour 00 spans multiple dates. Null speeds must not count in the average.
+        self.add('20261230T230000', 27, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261230T230001', None, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261230T230002', 60, 'Motorfiets', 'Zwart', 'B-A')
+        rows = self.stats()['hourSpeeds']
+        self.assertEqual(len(rows), 24)
+        self.assertEqual(rows[0]['all'], {'count': 4, 'average': 45.0})
+        self.assertEqual(rows[0]['out'], {'count': 2, 'average': 46.5})
+        self.assertEqual(rows[0]['in'], {'count': 2, 'average': 43.5})
+        self.assertEqual(rows[1]['all'], {'count': 0, 'average': None})
+        self.assertEqual(rows[11]['all'], {'count': 1, 'average': 28.0})
+        selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
+        self.assertEqual(selected['hourSpeeds'][0]['all'], {'count': 1, 'average': 42.0})
+
+    def test_measurement_summary_includes_without_photos(self):
+        with self.writer:
+            self.writer.execute("INSERT INTO measurement VALUES ('no-photo', 46, 'B-A')")
+            self.writer.execute("INSERT INTO measurement VALUES ('no-speed', NULL, 'B-A')")
+        with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:
+            summary = server.measurement_summary(reader)
+        self.assertEqual(summary, {'count': 6, 'average': 40.0})
+        with closing(sqlite3.connect(':memory:')) as reader:
+            reader.execute("CREATE TABLE measurement(speed INTEGER)")
+            self.assertEqual(server.measurement_summary(reader), {'count': 0, 'average': None})
+
     def test_statistics_dst_and_empty_period(self):
         self.add('20261025T003000', 35, 'Motorfiets', 'Zwart', 'A-B')
         self.add('20261025T013000', 36, 'Motorfiets', 'Zwart', 'B-A')
         stats = self.stats(**{'from': '2026-10-25', 'to': '2026-10-25'})
+        self.assertEqual(stats['hourSpeeds'][2]['all'], {'count': 2, 'average': 35.5})
         self.assertEqual(stats['hourBlocks'][2][1], [1, 1, 0])  # local 02:30 occurs twice
         self.assertEqual(stats['weekdays'][6][1], [1, 1, 0])
         self.assertEqual(stats['bands'], [0, 1, 1])
@@ -139,3 +166,4 @@ class GalleryTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

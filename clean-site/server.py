@@ -168,6 +168,7 @@ def traffic_statistics(db, query):
            "sum(speed), min(speed), max(speed), " + expressions +
            " FROM measurement" + where + " GROUP BY 1, 2")
     by_hour = [[0] * len(DIRECTIONS) for _ in range(24)]
+    hour_speed = [[[0, 0] for _ in DIRECTIONS] for _ in range(24)]  # measured, sum
     by_weekday = [[0] * len(DIRECTIONS) for _ in range(7)]
     by_band = [[0] * len(DIRECTIONS) for _ in SPEED_BANDS]
     by_direction = [[0, 0, 0] for _ in DIRECTIONS]  # count, measured, sum
@@ -190,9 +191,15 @@ def traffic_statistics(db, query):
         try:
             stamp = datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc).astimezone(local)
             by_hour[stamp.hour][d] += count
+            hour_speed[stamp.hour][d][0] += n
+            hour_speed[stamp.hour][d][1] += subtotal or 0
             by_weekday[stamp.weekday()][d] += count
         except (ValueError, TypeError):
             untimed += count
+    def speed_entry(groups):
+        count = sum(group[0] for group in groups)
+        return {"count": count, "average": sum(group[1] for group in groups) / count if count else None}
+
     return {
         "total": total, "measured": measured, "average": speed_sum / measured if measured else None,
         "minimum": low, "maximum": high, "untimed": untimed,
@@ -200,10 +207,18 @@ def traffic_statistics(db, query):
         "directionSpeeds": [[label, aggregate[2] / aggregate[1] if aggregate[1] else None]
                             for label, aggregate in zip(DIRECTIONS, by_direction)],
         "hourBlocks": [[f"{hour:02d}:00–{hour:02d}:59", counts] for hour, counts in enumerate(by_hour)],
+        "hourSpeeds": [{"hour": hour, "all": speed_entry(groups),
+                        "out": speed_entry(groups[:1]), "in": speed_entry(groups[1:2])}
+                       for hour, groups in enumerate(hour_speed)],
         "weekdays": list(zip(("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"), by_weekday)),
         "speedBands": list(zip(SPEED_BANDS, by_band)),
         "bands": [sum(by_band[0]), sum(by_band[1]), sum(map(sum, by_band[2:]))],
     }
+
+
+def measurement_summary(db):
+    count, average = db.execute("SELECT count(*), avg(speed) FROM measurement").fetchone()
+    return {"count": count, "average": average}
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -257,13 +272,14 @@ class Handler(SimpleHTTPRequestHandler):
         if self.path == "/measurements":
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
             if not database.is_file():
-                return self.reply(200, {"measurements": [], "message": "Nog geen metingen beschikbaar."})
+                return self.reply(200, {"measurements": [], "summary": {"count": 0, "average": None}, "message": "Nog geen metingen beschikbaar."})
             try:
-                with sqlite3.connect(f"file:{database}?mode=ro", uri=True, timeout=5) as connection:
+                with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as connection:
+                    summary = measurement_summary(connection)
                     rows = connection.execute(
                         "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
                     ).fetchall()
-                return self.reply(200, {"measurements": [
+                return self.reply(200, {"summary": summary, "measurements": [
                     {"time": measurement_time(row[0]), "speed": row[1], "direction": row[2], "directionLabel": direction_label(row[2]),
                      "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and (Path("/data/fotos") / row[0]).is_file() else None} for row in rows
                 ]})
@@ -344,3 +360,4 @@ class Handler(SimpleHTTPRequestHandler):
 
 if __name__ == "__main__":
     ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
+
