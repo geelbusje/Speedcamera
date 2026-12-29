@@ -93,6 +93,46 @@ body{background:radial-gradient(ellipse at 90% 0%,#42202d 0%,#180e19 36%,#100d15
 #viewer-photo{max-height:62vh}
 @media(max-width:850px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}#insight-cards{grid-template-columns:repeat(2,minmax(0,1fr))}.insight-grid{grid-template-columns:1fr}}
 @media(max-width:420px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}.gallery time{font-size:11px;padding:6px}#viewer-nav button{min-width:0;padding:8px}}
+:root{--accent:#fa7761;--muted:#aebdc9;--line:#344652;--surface:#18252f;--surface2:#22323e;--text:#eff6f8}
+body{background:radial-gradient(ellipse at 95% 0%,#263d49 0%,transparent 42%),#101a23;max-width:1640px}
+#tabs{background:#15232d;border-color:#344652}
+#tabs button[aria-selected=true]{background:var(--accent);color:#15212a}
+#gallery-area{position:relative;overflow:hidden;background:linear-gradient(112deg,#253b49,#192731 72%);border:1px solid #3c5260;border-left:4px solid var(--accent);border-radius:16px;padding:20px 24px}
+#gallery-area h2{color:#f3f8fa;letter-spacing:-1px}
+.eyebrow{font:700 11px/1.4 system-ui;letter-spacing:2px;text-transform:uppercase;color:var(--accent)}
+.gallery-intro{margin:4px 0 0;color:var(--muted)}
+#filters{background:#18252f;border-color:var(--line)}
+#filters input,#filters select{background:#21323e;border-color:#405563}
+.gallery{grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;align-items:start}
+.gallery li{min-width:0;border:1px solid #364b59;border-radius:12px;background:#1a2934;box-shadow:0 6px 16px #0003}
+.gallery li:hover{border-color:var(--accent)}
+.gallery button{display:block;background:#1a2934;overflow:hidden;transform:none}
+.gallery button img{aspect-ratio:16/10;object-fit:contain;background:#0c141b}
+.gallery time{display:block;min-height:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:10px 12px;color:#d4e4eb;font:500 12px/1.5 system-ui}
+.gallery .photo-speed{display:block;padding:0 12px 10px;color:#ff9b86;font:700 15px system-ui}
+#gallery-pages{padding:10px;background:#18252f;border:1px solid var(--line);border-radius:12px}
+#statistics-panel{display:block;background:#17242e;border:1px solid var(--line);border-radius:18px;margin-top:24px;padding:clamp(14px,2.4vw,28px)}
+#statistics-panel h2{font-size:clamp(23px,3vw,34px);letter-spacing:-1px}
+#speed-summary{background:linear-gradient(115deg,#244652,#1b303a);border:1px solid #42616d;border-radius:14px;box-shadow:none}
+#insight-cards>div,.insight-panel,#speed-charts section{background:#1c2b36;border:1px solid #374b58;border-radius:14px}
+#insight-cards strong{color:#ff997f}
+#insight-cards span,#insight-cards small{color:#b6c8d2}
+.insight-panel h3{color:#eef6fa}
+.hour-plot{background:repeating-linear-gradient(to top,transparent 0,transparent 36px,#354a57 37px,transparent 38px);border-color:#49616d}
+.hour-column{background:linear-gradient(#ffab8e,#df644d)}
+.speed-bar-track{background:#304551}
+.speed-bar-fill{background:#ff896c}
+#direction-chart{margin-top:12px}
+#gallery-viewer{background:#17242e;border-color:#405764}
+#viewer-nav{position:sticky;top:0;z-index:1;background:#17242e;padding:8px 0}
+@media(max-width:850px){.gallery{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:420px){.gallery{gap:8px}.gallery time{padding:7px}.gallery .photo-speed{padding:0 7px 7px}body{padding:10px}}
+#insight-cards{grid-template-columns:repeat(5,minmax(0,1fr))}
+.insight-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+#statistics-panel{scroll-margin-top:76px}
+#viewer-photo{touch-action:pan-y}
+@media(max-width:1050px){#insight-cards{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:850px){.insight-grid{grid-template-columns:1fr}#insight-cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 <body class="locked">
 <nav id="tabs" aria-label="Hoofdnavigatie"><button data-tab="galerij" aria-selected="true">Galerij</button><button data-tab="metingen" aria-selected="false">Metingen</button><button data-tab="meetpunten" aria-selected="false">Meetpunten</button></nav>
@@ -109,7 +149,7 @@ body{background:radial-gradient(ellipse at 90% 0%,#42202d 0%,#180e19 36%,#100d15
 <p id="empty">Nog geen opgeslagen passages.</p>
 <img id="photo" hidden alt="Camerabeeld met gemeten snelheid" style="width:100%;border-radius:10px">
 </aside></main>
-<section id="gallery-area" style="margin-top:24px"><h2>Fotogalerij</h2><p id="archive-status" role="status"></p></section>
+<section id="gallery-area" style="margin-top:24px"><div><div class="eyebrow">Passagearchief</div><h2>Fotogalerij</h2><p class="gallery-intro">Bekijk maximaal 40 passages per pagina. Open een foto om door te bladeren.</p></div><p id="archive-status" role="status"></p></section>
 <h3>Filters voor foto’s en grafieken</h3>
 <section id="filters" aria-label="Filters voor foto’s en grafieken">
 <label>Dag (Nederlandse tijd)<input type="date" id="day-filter"></label>
@@ -127,15 +167,15 @@ body{background:radial-gradient(ellipse at 90% 0%,#42202d 0%,#180e19 36%,#100d15
 <section id="gallery-controls" aria-label="Filteracties">
 <button id="fast-photos" aria-pressed="false">Boven 35 km/h</button>
 <button id="all-photos">Alle filters wissen</button>
-<button id="open-measurements">Metingenoverzicht</button><button id="open-ranking">Ranglijst hardrijders</button>
+<button id="jump-stats" type="button">Bekijk statistieken</button><button id="open-measurements">Metingenoverzicht</button><button id="open-ranking">Ranglijst hardrijders</button>
 <span id="filter-count" role="status"></span>
 </section>
 <ul id="rows" class="gallery"></ul>
 <section id="gallery-pages" aria-label="Fotopagina’s">
 <button id="newer-photos" disabled>Nieuwere foto's</button><span id="gallery-page-number" aria-live="polite">Pagina 1</span><button id="older-photos" disabled>Oudere foto's</button>
 </section>
-<aside style="margin-top:20px">
-<h2>Fotostatistieken</h2>
+<aside id="statistics-panel" style="margin-top:20px">
+<div class="eyebrow">Verkeersanalyse</div><h2>Uitgebreide statistieken</h2>
 <p id="photo-storage"></p>
 <p>De snelheidsgrafiek telt ook metingen zonder foto, tenzij je op kleur of type filtert. De pijlen volgen de meetlijnen op het camerabeeld. Ken een kleur en voertuigtype toe via de foto nadat je bent ingelogd.</p>
 <div id="photo-stats"></div>
@@ -147,6 +187,7 @@ body{background:radial-gradient(ellipse at 90% 0%,#42202d 0%,#180e19 36%,#100d15
 <div class="insight-grid">
 <section class="insight-panel"><h3>Verkeer door de tijd</h3><p>Metingen per uur · laatste 48 actieve uren</p><div id="hour-chart"></div></section>
 <section class="insight-panel"><h3>Voertuigtypen</h3><p>Verdeling van opgeslagen foto’s</p><div id="vehicle-chart"></div></section>
+<section class="insight-panel"><h3>Rijrichtingen</h3><p>Verdeling van alle metingen in de selectie</p><div id="direction-chart"></div></section>
 </div>
 <div id="speed-charts">
   <section><h4>Snelheidsverdeling van de selectie</h4><div id="speed-distribution"></div></section>
@@ -409,6 +450,7 @@ async function previewLoop() {
     }
     setTimeout(previewLoop, picture ? 90 : 700)
 }
+$('jump-stats').onclick = () => $('statistics-panel').scrollIntoView({behavior:'smooth', block:'start'})
 const gallery = new Map()
 const viewer = $('gallery-viewer')
 const editor = $('photo-editor')
@@ -447,8 +489,10 @@ async function galleryCard(name) {
     image.src = url
     const stamp = document.createElement('time')
     stamp.dateTime = date.toISOString()
-    button.append(image, stamp)
-    const card = {row, url, stamp, date}
+    const speedLabel = document.createElement('span')
+    speedLabel.className = 'photo-speed'
+    button.append(image, stamp, speedLabel)
+    const card = {row, url, stamp, speedLabel, date}
     button.onclick = () => {
         if (viewedPhoto && viewedPhoto.url !== url && gallery.get(viewedPhoto.name)?.url !== viewedPhoto.url) {
             URL.revokeObjectURL(viewedPhoto.url)
@@ -501,10 +545,24 @@ async function showAdjacent(step) {
 $('viewer-previous').onclick = () => showAdjacent(-1)
 $('viewer-next').onclick = () => showAdjacent(1)
 document.addEventListener('keydown', event => {
-    if (!viewer.open) return
-    if (event.key === 'ArrowLeft') showAdjacent(-1)
-    if (event.key === 'ArrowRight') showAdjacent(1)
+    if (!viewer.open || event.target.matches('input, select, textarea')) return
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+        event.preventDefault()
+        showAdjacent(event.key === 'ArrowLeft' ? -1 : 1)
+    }
 })
+
+let touchStart = null
+$('viewer-photo').addEventListener('touchstart', event => {
+    touchStart = [event.changedTouches[0].screenX, event.changedTouches[0].screenY]
+}, {passive:true})
+$('viewer-photo').addEventListener('touchend', event => {
+    if (!touchStart) return
+    const dx = event.changedTouches[0].screenX - touchStart[0]
+    const dy = event.changedTouches[0].screenY - touchStart[1]
+    touchStart = null
+    if (Math.abs(dx) > 60 && Math.abs(dx) > Math.abs(dy) * 1.5) showAdjacent(dx < 0 ? 1 : -1)
+}, {passive:true})
 
 const dayFilter = $('day-filter'), hourFilter = $('hour-filter')
 for (let i = 0; i < 24; i++) {
@@ -566,10 +624,10 @@ async function archiveLoop() {
             if (result.status !== 'fulfilled') continue
             const {entry, card} = result.value
             card.entry = entry
-            card.stamp.textContent = card.date.toLocaleString('nl-NL', {timeZone: 'Europe/Amsterdam'}) + ' · ' +
-                (entry.speed === null ? 'Snelheid onbekend' : entry.speed + ' km/h') +
-                ' · ' + ({'A-B':'A → B', 'B-A':'B → A'}[entry.direction] || 'Richting onbekend') +
-                ' · ' + entry.color + ' · ' + entry.vehicle
+            card.stamp.textContent = card.date.toLocaleString('nl-NL', {timeZone:'Europe/Amsterdam',
+                day:'numeric', month:'short', year:'numeric', hour:'2-digit', minute:'2-digit', second:'2-digit'})
+            card.speedLabel.textContent = entry.speed === null ? 'Snelheid onbekend' : entry.speed + ' km/h'
+            card.row.querySelector('button').title = [entry.color, entry.vehicle].join(' / ')
             gallery.set(entry.name, card)
             names.add(entry.name)
             rows.push(card.row)
@@ -731,8 +789,9 @@ function renderInsights(stats) {
     const o = stats.overall
     const percent = (n, d) => d ? speedNumber.format(100*n/d) + '%' : '–'
     const metrics = [
-        ['Passages', speedNumber.format(o.measured), 'Met snelheidswaarde'],
+        ['Metingen', speedNumber.format(o.measured), 'Met snelheidswaarde'],
         ['Gemiddeld', o.measured ? speedNumber.format(o.average) + ' km/h' : '–', 'Gemeten snelheid'],
+        ['Laagste snelheid', o.minimum == null ? '-' : speedNumber.format(o.minimum) + ' km/h', 'Binnen selectie'],
         ['Hoogste snelheid', o.maximum == null ? '–' : speedNumber.format(o.maximum) + ' km/h', 'Binnen selectie'],
         ['Boven 35 km/h', percent(o.above35, o.measured), speedNumber.format(o.above35) + ' metingen']
     ]
@@ -743,6 +802,9 @@ function renderInsights(stats) {
         card.append(title, number, detail)
         return card
     }))
+    renderSpeedBars('direction-chart', (stats.directions || []).map(row => ({
+        label: {'A-B':'A naar B', 'B-A':'B naar A'}[row.direction] || 'Onbekend', value:row.count
+    })))
     const vehicles = new Map()
     for (const row of stats.counts) vehicles.set(row.vehicle, (vehicles.get(row.vehicle) || 0) + row.count)
     renderSpeedBars('vehicle-chart', [...vehicles].map(([label, value]) => ({label: label || 'Onbekend', value})).sort((a,b) => b.value-a.value))
