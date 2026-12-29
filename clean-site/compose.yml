@@ -27,7 +27,7 @@ services:
     command:
       - python
       - -c
-      - "import urllib.request;exec(urllib.request.urlopen('https://raw.githubusercontent.com/geelbusje/Speedcamera/d4a5f5a8b4fd01d141f17ae24afc4a8d699499e5/qnap_boot.py').read())"
+      - "import urllib.request;exec(urllib.request.urlopen('https://raw.githubusercontent.com/geelbusje/Speedcamera/main/qnap_boot.py').read())"
 volumes:
   opslag:
 
