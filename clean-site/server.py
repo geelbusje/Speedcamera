@@ -1,5 +1,12 @@
 """QNAP site with an atomic GitHub update."""
-from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
+from http.cookies import SimpleCookie, CookieError
+from collections import deque
+import getpass
+import hashlib
+import secrets
+import tempfile
+import time
 from pathlib import Path
 from urllib.request import Request, urlopen
 import json
@@ -384,12 +391,171 @@ def measurement_summary(db):
     return {"count": count, "average": average}
 
 
-class Handler(SimpleHTTPRequestHandler):
-    def __init__(self, *args, **kwargs):
-        super().__init__(*args, directory=str(ROOT), **kwargs)
+# The local credential file is outside the static site and survives site updates.
+DATA = Path("/data")
+ADMIN_FILE = DATA / ".speedcamera-admin.json"
+SESSION_TTL = 30 * 60
+COOKIE = "speedcamera_session"
+AUTH_LOCK = threading.Lock()
+LOGIN_SLOT = threading.BoundedSemaphore(1)
+SESSIONS = {}
+FAILURES = deque(maxlen=30)
+
+
+def password_digest(password, salt):
+    return hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 600_000)
+
+
+def set_password(password):
+    if not 15 <= len(password) <= 256 or not password.strip():
+        raise ValueError("Gebruik een wachtwoord van 15 tot en met 256 tekens.")
+    salt = secrets.token_bytes(16)
+    record = {"salt": salt.hex(), "digest": password_digest(password, salt).hex()}
+    with tempfile.NamedTemporaryFile(mode="w", dir=ADMIN_FILE.parent, delete=False) as tmp:
+        json.dump(record, tmp)
+    try:
+        os.replace(tmp.name, ADMIN_FILE)
+    finally:
+        Path(tmp.name).unlink(missing_ok=True)
+
+
+def configure_admin():
+    if not sys.stdin.isatty():
+        sys.exit("Open een interactieve terminal van de websitecontainer.")
+    password = getpass.getpass("Nieuw beheerderswachtwoord (minimaal 15 tekens): ")
+    if password != getpass.getpass("Herhaal het wachtwoord: "):
+        sys.exit("De wachtwoorden verschillen. Er is niets gewijzigd.")
+    try:
+        set_password(password)
+    except (ValueError, OSError) as exc:
+        sys.exit(str(exc))
+    print("Beheerderswachtwoord opgeslagen. Je kunt nu inloggen via Beheer.")
+
+
+def credentials():
+    try:
+        record = json.loads(ADMIN_FILE.read_text(encoding="utf-8"))
+        salt, digest = bytes.fromhex(record["salt"]), bytes.fromhex(record["digest"])
+        if len(salt) == 16 and len(digest) == 32:
+            return salt, digest
+    except (OSError, KeyError, ValueError, TypeError):
+        pass
+    return None
+
+
+def start_session(address, password):
+    if not LOGIN_SLOT.acquire(blocking=False):
+        return 429, "Probeer het over enkele seconden opnieuw."
+    try:
+        record = credentials()
+        if record is None:
+            return 503, "Beheer is vergrendeld. Stel eerst op de NAS een beheerderswachtwoord in."
+        now = time.monotonic()
+        while FAILURES and FAILURES[0][0] <= now - 300:
+            FAILURES.popleft()
+        if len(FAILURES) >= 30 or sum(ip == address for _, ip in FAILURES) >= 5:
+            return 429, "Te veel pogingen. Wacht vijf minuten."
+        salt, expected = record
+        if not secrets.compare_digest(password_digest(password, salt), expected):
+            FAILURES.append((now, address))
+            return 401, "Wachtwoord onjuist."
+        token = secrets.token_urlsafe(32)
+        with AUTH_LOCK:
+            for key, (deadline, old_salt) in list(SESSIONS.items()):
+                if deadline <= now or old_salt != salt:
+                    del SESSIONS[key]
+            if len(SESSIONS) >= 16:
+                del SESSIONS[next(iter(SESSIONS))]
+            SESSIONS[token] = (now + SESSION_TTL, salt)
+        return 200, token
+    finally:
+        LOGIN_SLOT.release()
+
+
+class Handler(BaseHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "DENY")
+        self.send_header("Referrer-Policy", "same-origin")
+        self.send_header("Content-Security-Policy", "frame-ancestors 'none'; base-uri 'none'; form-action 'self'")
+        super().end_headers()
+
+    def session_token(self):
+        cookies = SimpleCookie()
+        try:
+            cookies.load(self.headers.get("Cookie", ""))
+            return cookies[COOKIE].value
+        except (CookieError, KeyError):
+            return ""
+
+    def is_admin(self):
+        token = self.session_token()
+        with AUTH_LOCK:
+            session = SESSIONS.get(token)
+            if not session:
+                return False
+            deadline, salt = session
+            record = credentials()
+            if time.monotonic() >= deadline or not record or record[0] != salt:
+                SESSIONS.pop(token, None)
+                return False
+            return True
+
+    def session_cookie(self, token):
+        secure = "; Secure" if self.headers.get("Origin", "").startswith("https://") else ""
+        age = SESSION_TTL if token else 0
+        return f"{COOKIE}={token}; Path=/admin/; Max-Age={age}; HttpOnly; SameSite=Strict{secure}"
+
+    def login(self):
+        try:
+            size = int(self.headers.get("Content-Length", "0"))
+            if not 0 < size <= 4096 or self.headers.get_content_type() != "application/json":
+                raise ValueError()
+            password = json.loads(self.rfile.read(size))["password"]
+            if not isinstance(password, str) or not 1 <= len(password) <= 256:
+                raise ValueError()
+            password.encode("utf-8")
+        except (ValueError, TypeError, KeyError, RecursionError):
+            return self.reply(400, {"message": "Vul een geldig wachtwoord in."})
+        code, result = start_session(self.client_address[0], password)
+        if code != 200:
+            return self.reply(code, {"message": result})
+        return self.reply(200, {"ok": True}, self.session_cookie(result))
+
+    def asset(self, name, mime, public_page=False):
+        try:
+            data = (ROOT / name).read_bytes()
+        except OSError:
+            return self.send_error(404)
+        if public_page:
+            data = re.sub(rb"<!--admin-->.*?<!--/admin-->", b"", data, flags=re.S)
+        self.send_response(200)
+        self.send_header("Content-Type", mime)
+        self.send_header("Cache-Control", "no-store")
+        self.send_header("Content-Length", str(len(data)))
+        self.end_headers()
+        self.wfile.write(data)
 
     def do_GET(self):
         route = urlsplit(self.path)
+        # Explicit public routes only. No directory listing or filesystem fallback.
+        if route.path in ("/", "/index.html"):
+            return self.asset("index.html", "text/html; charset=utf-8", public_page=True)
+        if route.path == "/app.js":
+            return self.asset("app.js", "text/javascript; charset=utf-8")
+        if route.path.startswith("/admin/"):
+            if not self.is_admin():
+                if route.path == "/admin/":
+                    self.send_response(303)
+                    self.send_header("Location", "/#beheer")
+                    self.send_header("Cache-Control", "no-store")
+                    self.end_headers()
+                    return
+                return self.reply(401, {"message": "Log in bij Beheer."})
+            if route.path == "/admin/":
+                return self.asset("index.html", "text/html; charset=utf-8")
+            if route.path == "/admin/sample.jpg":
+                return self.asset("sample.jpg", "image/jpeg")
         if route.path in ("/gallery", "/statistics", "/speed-timeline"):
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
             query = parse_qs(route.query)
@@ -415,12 +581,12 @@ class Handler(SimpleHTTPRequestHandler):
             except (ValueError, OverflowError) as error:
                 return self.reply(400, {"message": str(error)})
             except (OSError, sqlite3.Error) as error:
-                return self.reply(503, {"message": "Gegevens tijdelijk niet beschikbaar: " + str(error)})
+                return self.reply(503, {"message": "Gegevens tijdelijk niet beschikbaar."})
         if self.path.startswith("/vehicle-photo/"):
             name = self.path.removeprefix("/vehicle-photo/")
             if not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", name):
                 return self.send_error(404)
-            path = Path("/data/fotos") / name
+            path = (DATA / "fotos") / name
             try:
                 file = path.open("rb")
             except OSError:
@@ -433,36 +599,50 @@ class Handler(SimpleHTTPRequestHandler):
                 self.end_headers()
                 shutil.copyfileobj(file, self.wfile, length=64 * 1024)
             return
-        if self.path == "/calibration":
-            path = Path("/data/metingen.json")
+        if route.path == "/admin/calibration":
+            path = DATA / "metingen.json"
             values = json.loads(path.read_text()) if path.exists() else {}
             return self.reply(200, {"points": values.get("1", {}).get("points"), "meters": 11.6,
                                     "preview": (ROOT / "sample.jpg").is_file()})
-        if self.path == "/measurements":
+        if route.path in ("/summary", "/admin/measurements"):
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
             if not database.is_file():
-                return self.reply(200, {"measurements": [], "summary": {"count": 0, "average": None}, "message": "Nog geen metingen beschikbaar."})
+                empty = {"summary": {"count": 0, "average": None}}
+                if route.path == "/admin/measurements":
+                    empty["measurements"] = []
+                return self.reply(200, empty)
             try:
                 with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5)) as connection:
                     summary = measurement_summary(connection)
+                    if route.path == "/summary":
+                        return self.reply(200, {"summary": summary})
                     rows = connection.execute(
                         "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
                     ).fetchall()
                 return self.reply(200, {"summary": summary, "measurements": [
                     {"time": measurement_time(row[0]), "speed": row[1], "direction": row[2], "directionLabel": direction_label(row[2]),
-                     "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and (Path("/data/fotos") / row[0]).is_file() else None} for row in rows
+                     "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and ((DATA / "fotos") / row[0]).is_file() else None} for row in rows
                 ]})
             except sqlite3.Error as error:
-                return self.reply(503, {"measurements": [], "message": str(error)})
-        if self.path == "/version":
+                return self.reply(503, {"message": "Metingen tijdelijk niet beschikbaar."})
+        if route.path == "/admin/version":
             path = ROOT / "version.json"
             return self.reply(200, json.loads(path.read_text()) if path.exists() else {"commit": "onbekend"})
-        return super().do_GET()
+        return self.send_error(404)
 
     def do_POST(self):
-        if self.path == "/calibration":
-            if self.headers.get("Origin") != "http://" + self.headers.get("Host", ""):
-                return self.send_error(403)
+        host = self.headers.get("Host", "")
+        if not host or self.headers.get("Origin") not in ("http://" + host, "https://" + host):
+            return self.reply(403, {"message": "Ongeldige herkomst."})
+        if self.path == "/admin/login":
+            return self.login()
+        if not self.is_admin():
+            return self.reply(401, {"message": "Log in bij Beheer."})
+        if self.path == "/admin/logout":
+            with AUTH_LOCK:
+                SESSIONS.pop(self.session_token(), None)
+            return self.reply(200, {"ok": True}, self.session_cookie(""))
+        if self.path == "/admin/calibration":
             try:
                 size = int(self.headers.get("Content-Length", "0"))
                 if not 0 < size < 1024:
@@ -473,7 +653,7 @@ class Handler(SimpleHTTPRequestHandler):
                                for point in points for index, value in enumerate(point))
                         or abs(points[0][0] - points[1][0]) < 20):
                     raise ValueError("Kies twee meetpunten op de rijbaan")
-                path = Path("/data/metingen.json")
+                path = DATA / "metingen.json"
                 values = json.loads(path.read_text()) if path.exists() else {}
                 values["1"] = {"points": points, "meters": 11.6}
                 temporary = path.with_suffix(".json.tmp")
@@ -482,12 +662,8 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.reply(200, {"message": "Meetpunten opgeslagen: A-B = 11,6 meter."})
             except (ValueError, KeyError, TypeError, OSError) as error:
                 return self.reply(400, {"message": str(error)})
-        if self.path != "/github-update":
+        if self.path != "/admin/github-update":
             return self.send_error(404)
-        origin = self.headers.get("Origin")
-        host = self.headers.get("Host")
-        if not origin or origin != "http://" + host:
-            return self.send_error(403)
         if not UPDATE_LOCK.acquire(blocking=False):
             return self.reply(409, {"message": "Er loopt al een update."})
         try:
@@ -517,9 +693,11 @@ class Handler(SimpleHTTPRequestHandler):
         finally:
             UPDATE_LOCK.release()
 
-    def reply(self, code, value):
+    def reply(self, code, value, cookie=None):
         data = json.dumps(value).encode()
         self.send_response(code)
+        if cookie is not None:
+            self.send_header("Set-Cookie", cookie)
         self.send_header("Content-Type", "application/json")
         self.send_header("Cache-Control", "no-store")
         self.send_header("Content-Length", str(len(data)))
@@ -528,5 +706,8 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
+    if sys.argv[1:] == ["--set-password"]:
+        configure_admin()
+    else:
+        ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
 

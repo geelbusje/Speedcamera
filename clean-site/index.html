@@ -116,11 +116,34 @@
 .timeline-dates button{font-size:.82rem;padding:9px 12px}
 .speed-profile-x span{font-variant-numeric:tabular-nums}
 @media(max-width:500px){.timeline-segments{width:100%;justify-content:space-between;gap:2px}.timeline-segments button{flex:1;padding:8px 5px}.timeline-nav button{padding:9px 13px}.timeline-dates label{max-width:none}.timeline-dates button{width:100%}}
+#login-dialog{width:min(410px,92vw);padding:24px;color:var(--text);background:var(--surface);border:1px solid var(--panel-line);border-top:3px solid var(--red);border-radius:12px}
+#login-dialog::backdrop{background:#000a}
+#login-dialog h2{margin:0 0 16px}
+#login-form label{display:grid;gap:6px;color:var(--label);font-size:.9rem;font-weight:650}
+#admin-password{width:100%;padding:10px;font:inherit;font-size:16px;border:1px solid var(--control-line);background:var(--control);color:var(--text);border-radius:6px}
+#login-transport{display:block;margin-top:12px}
+#login-transport[hidden]{display:none}
+#login-message,#logout-message{color:var(--accent-text);font-size:.9rem}
+#login-form .login-actions{display:flex;gap:8px;flex-wrap:wrap}
+#login-cancel{background:var(--neutral-button)}
+#logout{font-size:.85rem;padding:8px 14px}
+#logout-message:empty{display:none}
+#admin-link{margin-left:auto}
+@media(max-width:520px){#admin-link{margin-left:0}#login-dialog{padding:18px}}
 </style>
 </head>
 <body><main>
   <header><div class="header-top"><div class="tag">Street intelligence / 01</div>
-    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a href="#setup">Kalibreren</a><a href="#system">Systeem</a></nav></header>
+    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a id="admin-link" href="/admin/">Beheer</a><!--admin--><a href="#setup">Kalibreren</a><a href="#system">Systeem</a><button type="button" id="logout">Uitloggen</button><span id="logout-message" role="status"></span><!--/admin--></nav></header>
+  <dialog id="login-dialog" aria-labelledby="login-title">
+    <form id="login-form" action="/admin/login" method="post">
+      <h2 id="login-title">Inloggen bij Beheer</h2>
+      <label>Beheerderswachtwoord<input id="admin-password" type="password" maxlength="256" autocomplete="current-password" required></label>
+      <small id="login-transport" hidden>Deze verbinding gebruikt HTTP. Gebruik voor beheer bij voorkeur HTTPS of een VPN.</small>
+      <p role="status" id="login-message"></p>
+      <div class="login-actions"><button type="submit" id="login-submit">Inloggen</button><button type="button" id="login-cancel">Annuleren</button></div>
+    </form>
+  </dialog>
   <section id="traffic" aria-label="Fotogalerij">
     <div class="eyebrow">01 / Passagearchief</div><h2>Fotogalerij</h2>
     <div class="gallery-summary" aria-label="Alle metingen">
@@ -147,7 +170,7 @@
     </form>
     <div id="gallery-grid"></div>
     <div class="pager"><button id="gallery-newer">Vorige pagina</button><span id="gallery-page" role="status"></span><button id="gallery-older">Volgende pagina</button></div>
-    <details><summary>Alle recente metingen</summary><p id="measurements-status">Metingen laden.</p><ul id="measurements"></ul></details>
+    <!--admin--><details><summary>Alle recente metingen</summary><p id="measurements-status">Metingen laden.</p><ul id="measurements"></ul></details><!--/admin-->
   </section>
   <section id="analysis" aria-label="Verkeersstatistieken">
     <div class="eyebrow">02 / Verkeersanalyse</div><h2>Uitgebreide statistieken</h2>
@@ -190,9 +213,9 @@
     <div class="pager"><button id="photo-prev">Vorige</button><span id="photo-caption"></span><button id="photo-next">Volgende</button><button id="photo-close">Sluiten</button></div>
     <img id="photo-large" alt="Vergrote passagefoto">
   </dialog>
-  <section id="setup"><div class="eyebrow">02 / Kalibratie</div><h2>Meetpunten A en B</h2><div class="distance">11,6 <small>METER / A–B</small></div><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
+  <!--admin--><section id="setup"><div class="eyebrow">02 / Kalibratie</div><h2>Meetpunten A en B</h2><div class="distance">11,6 <small>METER / A–B</small></div><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
-  <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
-</main><script src="/app.js?v=traffic8" defer></script></body></html>
+  <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer><!--/admin-->
+</main><script src="/app.js?v=access1" defer></script></body></html>
 

@@ -18,39 +18,111 @@ for (const [name, button] of Object.entries(themeButtons)) {
   button.addEventListener('click', () => setTheme(name, true));
 }
 
-const button = document.querySelector('#update');
-const status = document.querySelector('#status');
-const version = document.querySelector('#version');
+const adminMode = Boolean(document.getElementById('logout'));
+const loginDialog = document.getElementById('login-dialog');
+const loginForm = document.getElementById('login-form');
+const loginMessage = document.getElementById('login-message');
+const passwordField = document.getElementById('admin-password');
 
-async function showVersion() {
-  try {
-    const response = await fetch('/version', {cache: 'no-store'});
-    const data = await response.json();
-    version.textContent = `GitHub-versie: ${data.commit}`;
-  } catch {
-    version.textContent = 'Versie niet beschikbaar';
+async function adminRequest(path, options = {}) {
+  const response = await fetch('/admin/' + path, {cache:'no-store', ...options});
+  if (response.status === 401) {
+    window.location.replace('/#beheer');
+    throw new Error('Je beheersessie is verlopen.');
   }
+  return response;
 }
 
-button.addEventListener('click', async () => {
-  button.disabled = true;
-  status.textContent = 'GitHub-update wordt opgehaald.';
-  try {
-    const response = await fetch('/github-update', {method: 'POST'});
-    const data = await response.json();
-    status.textContent = data.message || (response.ok ? 'Bijgewerkt.' : 'Update mislukt.');
-    if (response.ok) {
-      await showVersion();
-      window.location.reload();
+if (!adminMode) {
+  function checkLoginLink() {
+    if (['#beheer', '#setup', '#system'].includes(window.location.hash)) {
+      history.replaceState(null, '', '/');
+      if (!loginDialog.open) loginDialog.showModal();
+      passwordField.focus();
     }
-  } catch (error) {
-    status.textContent = `Update mislukt: ${error.message}`;
-  } finally {
-    button.disabled = false;
   }
-});
+  window.addEventListener('hashchange', checkLoginLink);
+  checkLoginLink();
+  document.getElementById('login-cancel').onclick = () => loginDialog.close();
+  loginDialog.addEventListener('close', () => {
+    loginForm.reset();
+    loginMessage.textContent = '';
+  });
+  document.getElementById('login-transport').hidden = location.protocol === 'https:';
+  loginForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const submit = document.getElementById('login-submit');
+    if (submit.disabled) return;
+    submit.disabled = true;
+    loginMessage.textContent = 'Bezig met inloggen…';
+    try {
+      const body = JSON.stringify({password: passwordField.value});
+      passwordField.value = '';
+      const response = await fetch('/admin/login', {
+        method:'POST', headers:{'Content-Type':'application/json'}, cache:'no-store', body
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        loginMessage.textContent = result.message || 'Inloggen mislukt.';
+        passwordField.focus();
+        return;
+      }
+      window.location.replace('/admin/');
+    } catch {
+      loginMessage.textContent = 'Inloggen mislukt. Controleer de verbinding.';
+    } finally {
+      submit.disabled = false;
+    }
+  });
+} else {
+  document.getElementById('admin-link').hidden = true;
+  window.addEventListener('pageshow', event => { if (event.persisted) window.location.reload(); });
+  document.getElementById('logout').onclick = async () => {
+    try {
+      const response = await adminRequest('logout', {method:'POST'});
+      if (!response.ok) throw new Error();
+      window.location.replace('/');
+    } catch {
+      document.getElementById('logout-message').textContent = 'Uitloggen mislukt. Probeer het opnieuw.';
+    }
+  };
+}
 
-showVersion();
+if (adminMode) {
+  const button = document.querySelector('#update');
+  const status = document.querySelector('#status');
+  const version = document.querySelector('#version');
+
+  async function showVersion() {
+    try {
+      const response = await adminRequest('version');
+      const data = await response.json();
+      version.textContent = `GitHub-versie: ${data.commit}`;
+    } catch {
+      version.textContent = 'Versie niet beschikbaar';
+    }
+  }
+
+  button.addEventListener('click', async () => {
+    button.disabled = true;
+    status.textContent = 'GitHub-update wordt opgehaald.';
+    try {
+      const response = await adminRequest('github-update', {method: 'POST'});
+      const data = await response.json();
+      status.textContent = data.message || (response.ok ? 'Bijgewerkt.' : 'Update mislukt.');
+      if (response.ok) {
+        status.textContent = 'Bijgewerkt. Log na het herstarten van de website opnieuw in.';
+        setTimeout(() => window.location.replace('/'), 2000);
+      }
+    } catch (error) {
+      status.textContent = `Update mislukt: ${error.message}`;
+    } finally {
+      button.disabled = false;
+    }
+  });
+
+  showVersion();
+}
 
 const weekdayFormat = new Intl.DateTimeFormat('nl-NL', {weekday:'long', timeZone:'UTC'});
 function formatMeasurementTime(value) {
@@ -89,7 +161,7 @@ async function showMeasurements() {
   const list = document.querySelector('#measurements');
   const message = document.querySelector('#measurements-status');
   try {
-    const response = await fetch('/measurements', {cache: 'no-store'});
+    const response = adminMode ? await adminRequest('measurements') : await fetch('/summary', {cache:'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.message || 'Metingen niet bereikbaar');
     const summary = data.summary;
@@ -98,6 +170,7 @@ async function showMeasurements() {
       document.querySelector('#gallery-measurement-speed').textContent = summary.average == null ? '—' :
         summary.average.toLocaleString('nl-NL', {maximumFractionDigits: 1}) + ' km/u';
     }
+    if (!adminMode) return;
     measurementLabelObserver.disconnect();
     list.replaceChildren(...data.measurements.map(item => {
       const row = document.createElement('li');
@@ -136,48 +209,52 @@ async function showMeasurements() {
     list.querySelectorAll('li > div').forEach(fitMeasurementLabel);
     message.textContent = data.measurements.length ? '' : (data.message || 'Nog geen metingen beschikbaar.');
   } catch (error) {
-    message.textContent = error.message;
+    if (message) message.textContent = error.message;
+    else {
+      document.getElementById('gallery-measurement-count').textContent = '—';
+      document.getElementById('gallery-measurement-speed').textContent = '—';
+    }
   }
 }
 showMeasurements();
 setInterval(showMeasurements, 30000);
 
-const canvas = document.querySelector('#preview');
-const context = canvas.getContext('2d');
-const pointStatus = document.querySelector('#calibration-status');
-const savePoints = document.querySelector('#save-points');
-let points = [];
-const image = new Image();
-function drawPoints() {
-  context.clearRect(0, 0, 800, 600);
-  if (image.complete && image.naturalWidth) context.drawImage(image, 0, 0, 800, 600);
-  context.fillStyle = '#ff456c';
-  context.font = 'bold 24px sans-serif';
-  points.forEach(([x, y], i) => { context.beginPath(); context.arc(x, y, 9, 0, 2 * Math.PI); context.fill(); context.fillText(i ? 'B' : 'A', x + 12, y); });
-  savePoints.disabled = points.length !== 2;
+if (adminMode) {
+  const canvas = document.querySelector('#preview');
+  const context = canvas.getContext('2d');
+  const pointStatus = document.querySelector('#calibration-status');
+  const savePoints = document.querySelector('#save-points');
+  let points = [];
+  const image = new Image();
+  function drawPoints() {
+    context.clearRect(0, 0, 800, 600);
+    if (image.complete && image.naturalWidth) context.drawImage(image, 0, 0, 800, 600);
+    context.fillStyle = '#ff456c';
+    context.font = 'bold 24px sans-serif';
+    points.forEach(([x, y], i) => { context.beginPath(); context.arc(x, y, 9, 0, 2 * Math.PI); context.fill(); context.fillText(i ? 'B' : 'A', x + 12, y); });
+    savePoints.disabled = points.length !== 2;
+  }
+  image.onload = drawPoints;
+  canvas.addEventListener('click', event => {
+    const box = canvas.getBoundingClientRect();
+    const point = [Math.round((event.clientX - box.left) * 800 / box.width), Math.round((event.clientY - box.top) * 600 / box.height)];
+    points = points.length === 2 ? [point] : [...points, point];
+    pointStatus.textContent = points.length === 2 ? 'A en B gekozen; sla de meetpunten op.' : 'Kies punt B.';
+    drawPoints();
+  });
+  savePoints.addEventListener('click', async () => {
+    const response = await adminRequest('calibration', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({points})});
+    pointStatus.textContent = (await response.json()).message;
+  });
+  async function loadCalibration() {
+    const data = await (await adminRequest('calibration')).json();
+    points = data.points || [];
+    pointStatus.textContent = data.preview ? 'Controleer de posities van A en B op de rijbaan.' : 'Wacht op een voorbeeldbeeld uit de videomap.';
+    if (data.preview) image.src = '/admin/sample.jpg';
+    drawPoints();
+  }
+  loadCalibration().catch(error => { pointStatus.textContent = error.message; });
 }
-image.onload = drawPoints;
-canvas.addEventListener('click', event => {
-  const box = canvas.getBoundingClientRect();
-  const point = [Math.round((event.clientX - box.left) * 800 / box.width), Math.round((event.clientY - box.top) * 600 / box.height)];
-  points = points.length === 2 ? [point] : [...points, point];
-  pointStatus.textContent = points.length === 2 ? 'A en B gekozen; sla de meetpunten op.' : 'Kies punt B.';
-  drawPoints();
-});
-savePoints.addEventListener('click', async () => {
-  const response = await fetch('/calibration', {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify({points})});
-  pointStatus.textContent = (await response.json()).message;
-});
-async function loadCalibration() {
-  const data = await (await fetch('/calibration')).json();
-  points = data.points || [];
-  pointStatus.textContent = data.preview ? 'Controleer de posities van A en B op de rijbaan.' : 'Wacht op een voorbeeldbeeld uit de videomap.';
-  if (data.preview) image.src = '/sample.jpg';
-  drawPoints();
-}
-loadCalibration().catch(error => { pointStatus.textContent = error.message; });
-
-
 
 const galleryGrid = document.querySelector('#gallery-grid');
 const viewer = document.querySelector('#photo-viewer');

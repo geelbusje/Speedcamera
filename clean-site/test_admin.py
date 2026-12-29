@@ -1,0 +1,182 @@
+"""Access checks using a temporary website and a local, read-only measurement service."""
+from contextlib import closing
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest import TestCase, mock
+import importlib.util
+import json
+import os
+import secrets
+import sqlite3
+import tempfile
+import threading
+import time
+
+
+spec = importlib.util.spec_from_file_location('admin_server', Path(__file__).with_name('server.py'))
+server = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(server)
+
+
+class TestAdmin(TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.folder = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls.folder.cleanup)
+        cls.data = Path(cls.folder.name)
+        cls.root = cls.data / 'clean-site'
+        cls.root.mkdir()
+        cls.record = cls.data / '.speedcamera-admin.json'
+        cls.db = cls.data / 'measurements.sqlite'
+        cls.name = '20261229T100000000000Z-00000001.jpg'
+        (cls.data / 'fotos').mkdir()
+        (cls.data / 'fotos' / cls.name).write_bytes(b'gallery image')
+        (cls.root / 'sample.jpg').write_bytes(b'calibration image')
+        (cls.root / 'version.json').write_text(json.dumps({'commit': 'test-version'}))
+        for name in ('index.html', 'app.js'):
+            (cls.root / name).write_bytes(Path(__file__).with_name(name).read_bytes())
+        with closing(sqlite3.connect(cls.db)) as db:
+            db.executescript('''PRAGMA journal_mode=WAL;
+                CREATE TABLE photo(name TEXT PRIMARY KEY, speed INTEGER, vehicle TEXT, color TEXT);
+                CREATE TABLE measurement(name TEXT PRIMARY KEY, speed INTEGER, direction TEXT);''')
+            db.execute("INSERT INTO photo VALUES (?, 42, 'Motorfiets', 'Zwart')", (cls.name,))
+            db.execute("INSERT INTO measurement VALUES (?, 42, 'A-B')", (cls.name,))
+            db.commit()
+        for patch in (mock.patch.multiple(server, ROOT=cls.root, DATA=cls.data, ADMIN_FILE=cls.record),
+                      mock.patch.dict(os.environ, MEASUREMENT_DB=str(cls.db)),
+                      mock.patch.object(server.Handler, 'log_message', lambda *args: None)):
+            patch.start()
+            cls.addClassCleanup(patch.stop)
+        cls.http = server.ThreadingHTTPServer(('127.0.0.1', 0), server.Handler)
+        cls.host = '127.0.0.1:%s' % cls.http.server_port
+        cls.addClassCleanup(cls.http.server_close)
+        threading.Thread(target=cls.http.serve_forever, daemon=True).start()
+        cls.addClassCleanup(cls.http.shutdown)
+
+    def setUp(self):
+        server.SESSIONS.clear()
+        server.FAILURES.clear()
+        self.record.unlink(missing_ok=True)
+        self.password = secrets.token_urlsafe(24)
+
+    def request(self, path, method='GET', payload=None, cookie=None, origin=None):
+        headers = {}
+        if method == 'POST':
+            headers['Origin'] = origin if origin is not None else 'http://' + self.host
+            headers['Content-Type'] = 'application/json'
+        if cookie:
+            headers['Cookie'] = cookie
+        body = json.dumps(payload) if payload is not None else None
+        with closing(HTTPConnection(self.host, timeout=5)) as client:
+            client.request(method, path, body, headers)
+            response = client.getresponse()
+            return response.status, response.headers, response.read()
+
+    def login(self):
+        server.set_password(self.password)
+        code, headers, _ = self.request('/admin/login', 'POST', {'password': self.password})
+        self.assertEqual(code, 200)
+        cookie = headers['Set-Cookie']
+        self.assertIn('Path=/admin/', cookie)
+        self.assertIn('HttpOnly', cookie)
+        self.assertIn('SameSite=Strict', cookie)
+        return cookie.split(';')[0]
+
+    def test_console_setup_is_local_and_repeatable(self):
+        with mock.patch.object(server.sys.stdin, 'isatty', return_value=True), \
+                mock.patch.object(server.getpass, 'getpass', side_effect=[self.password, self.password]), \
+                mock.patch('builtins.print'):
+            server.configure_admin()
+        self.assertEqual(self.request('/admin/login', 'POST', {'password': self.password})[0], 200)
+        saved = self.record.read_bytes()
+        with mock.patch.object(server.sys.stdin, 'isatty', return_value=True), \
+                mock.patch.object(server.getpass, 'getpass', side_effect=[self.password, secrets.token_urlsafe(24)]):
+            with self.assertRaises(SystemExit):
+                server.configure_admin()
+        self.assertEqual(saved, self.record.read_bytes())
+        with self.assertRaises(ValueError):
+            server.set_password(secrets.token_hex(4))
+        self.assertEqual(saved, self.record.read_bytes())
+
+    def test_public_gallery_statistics_and_limits(self):
+        for path in ('/', '/index.html', '/app.js?v=access1', '/statistics', '/speed-timeline',
+                     '/gallery?weekday=dinsdag', '/vehicle-photo/' + self.name, '/summary'):
+            with self.subTest(path=path):
+                self.assertEqual(self.request(path)[0], 200)
+        page = self.request('/')[2]
+        for marker in (b'id="gallery-grid"', b'id="analysis"', b'id="login-form"'):
+            self.assertIn(marker, page)
+        for marker in (b'id="logout"', b'id="setup"', b'id="system"', b'id="measurements"'):
+            self.assertNotIn(marker, page)
+        self.assertEqual(json.loads(self.request('/summary')[2]), {'summary': {'count': 1, 'average': 42}})
+        self.assertEqual(self.request('/admin/')[1]['Location'], '/#beheer')
+        self.assertEqual(self.request('/admin/login', 'POST', {'password': self.password})[0], 503)
+
+    def test_private_resources_require_session_and_no_static_fallback(self):
+        server.set_password(self.password)
+        for path in ('/admin/measurements', '/admin/version', '/admin/calibration', '/admin/sample.jpg'):
+            self.assertEqual(self.request(path)[0], 401)
+        for path in ('/admin/github-update', '/admin/calibration', '/github-update', '/calibration'):
+            self.assertEqual(self.request(path, 'POST', {})[0], 401)
+        for path in ('/sample.jpg', '/version.json', '/server.py', '/measurements', '/version',
+                     '/calibration', '/.speedcamera-admin.json', '/index.html.update'):
+            self.assertEqual(self.request(path)[0], 404)
+        self.assertEqual(self.request('/admin/sample.jpg', 'HEAD')[0], 501)
+
+    def test_authenticated_content_logout_and_post_origin(self):
+        cookie = self.login()
+        self.assertEqual(self.record.stat().st_mode & 0o777, 0o600)
+        self.assertNotIn(self.password, self.record.read_text())
+        page = self.request('/admin/', cookie=cookie)
+        self.assertIn(b'id="logout"', page[2])
+        self.assertIn(b'id="setup"', page[2])
+        self.assertIn(b'id="system"', page[2])
+        self.assertIn(b'id="measurements"', page[2])
+        self.assertEqual(page[1]['Cache-Control'], 'no-store')
+        for path in ('/admin/measurements', '/admin/version', '/admin/calibration', '/admin/sample.jpg'):
+            self.assertEqual(self.request(path, cookie=cookie)[0], 200)
+        self.assertEqual(self.request('/admin/logout', 'POST', cookie=cookie, origin='https://other.invalid')[0], 403)
+        self.assertEqual(self.request('/admin/calibration', 'POST', {}, cookie)[0], 400)
+        with mock.patch.object(server, 'urlopen', side_effect=OSError('offline')) as fetch:
+            self.assertEqual(self.request('/admin/github-update', 'POST', cookie=cookie)[0], 502)
+            fetch.assert_called_once()
+        code, headers, _ = self.request('/admin/logout', 'POST', cookie=cookie)
+        self.assertEqual(code, 200)
+        self.assertIn('Max-Age=0', headers['Set-Cookie'])
+        self.assertEqual(self.request('/admin/version', cookie=cookie)[0], 401)
+
+    def test_password_change_expiry_and_missing_credentials(self):
+        cookie = self.login()
+        server.set_password(secrets.token_urlsafe(24))
+        self.assertEqual(self.request('/admin/measurements', cookie=cookie)[0], 401)
+        cookie = self.login()
+        with mock.patch.object(server.time, 'monotonic', return_value=time.monotonic() + server.SESSION_TTL + 1):
+            self.assertEqual(self.request('/admin/version', cookie=cookie)[0], 401)
+        cookie = self.login()
+        self.record.unlink()
+        self.assertEqual(self.request('/admin/calibration', cookie=cookie)[0], 401)
+
+    def test_login_throttle_and_secure_cookie(self):
+        server.set_password(self.password)
+        data = {'password': self.password}
+        self.assertEqual(self.request('/admin/login', 'POST', data, origin='')[0], 403)
+        response = self.request('/admin/login', 'POST', data, origin='https://' + self.host)
+        self.assertIn('; Secure', response[1]['Set-Cookie'])
+        wrong = {'password': secrets.token_urlsafe(20)}
+        for _ in range(5):
+            self.assertEqual(self.request('/admin/login', 'POST', wrong)[0], 401)
+        self.assertEqual(self.request('/admin/login', 'POST', wrong)[0], 429)
+        self.assertEqual(self.request('/statistics')[0], 200)
+
+    def test_local_setup_and_reads_do_not_block_recording(self):
+        with closing(sqlite3.connect(self.db, timeout=1)) as writer:
+            writer.execute('BEGIN IMMEDIATE')
+            try:
+                writer.execute("INSERT INTO measurement VALUES ('20261229T110000', 27, 'B-A')")
+                cookie = self.login()
+                for path in ('/gallery', '/summary', '/statistics', '/admin/measurements'):
+                    self.assertEqual(self.request(path, cookie=cookie)[0], 200)
+                writer.execute("INSERT INTO measurement VALUES ('20261229T110001', 31, 'B-A')")
+                self.assertEqual(writer.execute('SELECT count(*) FROM measurement').fetchone()[0], 3)
+            finally:
+                writer.rollback()
