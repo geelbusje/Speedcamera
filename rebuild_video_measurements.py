@@ -69,6 +69,9 @@ def main():
                 print(f'{path.name}: MISLUKT: {error}', flush=True)
     finally:
         nas.archive.close()
+    (output / 'rebuild-result.json').write_text(json.dumps({
+        'videos': len(files), 'failed': failed
+    }), encoding='utf-8')
     print(f'Uitvoer: {output}; fouten: {len(failed)}', flush=True)
     return bool(failed)
 
