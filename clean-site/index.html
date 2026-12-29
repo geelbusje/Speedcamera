@@ -5,27 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'unsafe-inline'; script-src 'self'; connect-src 'self'">
   <title>Speedcamera</title>
-  <style>
-    :root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#160d12;color:#fff}
-    *{box-sizing:border-box}body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px}
-    main{width:min(100%,620px);border:1px solid #6c293a;border-radius:22px;padding:clamp(24px,6vw,48px);background:#24121c;box-shadow:0 25px 80px #080409}
-    .tag{font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:#ff869d;font-weight:700}
-    h1{font-size:clamp(2.5rem,9vw,4.5rem);line-height:1;margin:18px 0}p{color:#d8b8c2}
-    button{background:#e53e64;color:white;border:0;border-radius:12px;padding:13px 18px;font:inherit;font-weight:700;cursor:pointer}
-    button:disabled{opacity:.55;cursor:wait}#status{min-height:2em}small{color:#b98c9d;overflow-wrap:anywhere}
-    canvas{display:block;width:100%;height:auto;max-width:800px;border:1px solid #6c293a;cursor:crosshair}li{margin:8px 0}
-  </style>
+  <style>:root{color-scheme:dark;font:16px/1.5 system-ui,sans-serif;background:#101114;color:#f5f5f5;--red:#ff4055;--line:#34343b}*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 90% 0%,#39151e 0%,transparent 45%),#101114;min-height:100vh}main{max-width:1440px;margin:auto;padding:clamp(16px,4vw,48px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.35fr);gap:20px}header{grid-column:1/-1;border-bottom:1px solid var(--line);padding:12px 0 24px;position:relative}header:after{content:"";position:absolute;bottom:-1px;left:0;width:120px;height:4px;background:var(--red);transform:skewX(-35deg)}.tag,.eyebrow{font-size:.72rem;letter-spacing:.18em;text-transform:uppercase;color:#ff8794;font-weight:800}h1{font-size:clamp(2.7rem,8vw,6rem);line-height:.95;margin:14px 0;letter-spacing:-.065em;font-style:italic}h1 span{color:var(--red)}h2{font-size:1.35rem;margin:8px 0}p{color:#bfc0c8;margin:8px 0 18px}section,footer{min-width:0;background:#191a1f;border:1px solid var(--line);border-radius:8px;padding:clamp(16px,3vw,28px)}section:first-of-type{border-top:3px solid var(--red)}button{background:#d92942;color:white;border:0;border-radius:6px;padding:13px 18px;font:inherit;font-weight:750;cursor:pointer}button:hover{background:#ee3d55}button:focus-visible,canvas:focus-visible{outline:3px solid #fff;outline-offset:4px}button:disabled{opacity:.5;cursor:default}#status{min-height:1.5em;margin:8px 0}small{color:#bfc0c8;overflow-wrap:anywhere}canvas{display:block;width:100%;height:auto;max-width:800px;border:1px solid var(--line);background:repeating-linear-gradient(0deg,#15161a 0 23px,#202128 24px);cursor:crosshair}ul{list-style:none;padding:0;margin:0;max-height:650px;overflow:auto}li{padding:14px 10px;border-bottom:1px solid var(--line);border-left:3px solid #d92942;margin:6px 0;background:#222329;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}footer{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:16px;justify-content:space-between}footer div{min-width:0;flex:1}nav{display:flex;gap:8px;flex-wrap:wrap;margin-top:20px}nav a{color:#ddd;text-decoration:none;border:1px solid var(--line);padding:8px 14px;border-radius:4px;font-size:.85rem}nav a:hover{border-color:var(--red)}.distance{display:inline-block;font-size:1.5rem;font-weight:800;color:#fff;letter-spacing:-.04em;margin-bottom:14px}.distance small{font-size:.75rem;letter-spacing:.08em} @media(max-width:760px){main{grid-template-columns:1fr;gap:12px}footer{display:block}footer button{width:100%}h1{font-size:clamp(2.6rem,11vw,4.5rem)}}</style>
 </head>
 <body><main>
-  <div class="tag">Nieuwe installatie</div>
-  <h1>Speedcamera</h1>
-  <p>Videometingen van de straat</p>
-  <section aria-label="Snelheidsmetingen"><h2>Laatste metingen</h2><p id="measurements-status">Metingen laden.</p><ul id="measurements"></ul></section>
-  <section><h2>Meetpunten A en B</h2><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
+  <header><div class="tag">Street intelligence / 01</div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Metingen</a><a href="#setup">Meetpunten</a><a href="#system">Systeem</a></nav></header>
+  <section id="traffic" aria-label="Snelheidsmetingen"><div class="eyebrow">01 / Verkeerslogboek</div><h2>Laatste metingen</h2><p id="measurements-status">Metingen laden.</p><ul id="measurements"></ul></section>
+  <section id="setup"><div class="eyebrow">02 / Kalibratie</div><h2>Meetpunten A en B</h2><div class="distance">11,6 <small>METER / A–B</small></div><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
-  <button id="update" type="button">Bijwerken vanaf GitHub</button>
-  <p id="status" role="status" aria-live="polite"></p>
-  <small id="version">Versie wordt geladen.</small>
+  <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
 </main><script src="/app.js?v=video-1" defer></script></body></html>
 
