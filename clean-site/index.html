@@ -38,6 +38,11 @@
 #gallery-grid .photo-direction.out-text{color:#ff8794}#gallery-grid .photo-direction.in-text{color:#83ccf9}
 @media(max-width:850px){.chart-grid,.hour-groups{grid-template-columns:1fr}.bar-row{font-size:.78rem;gap:6px}.chart-grid article{padding:12px}}
 @media(max-width:420px){#statistics-filters label{min-width:0;flex:1 1 100%}#statistics-filters button{flex:1;padding:10px 8px}}
+/* Shared desktop and touch tooltip, outside the clipped bar tracks. */
+.bar-row{cursor:help;touch-action:pan-y}
+.bar-row:focus-visible{outline:2px solid #ff8794;outline-offset:3px;border-radius:4px}
+.chart-tooltip{position:fixed;z-index:20;max-width:calc(100vw - 16px);padding:10px 14px;border:1px solid #ff6175;border-radius:8px;background:#191a1f;color:#fff;box-shadow:0 6px 24px #0009;white-space:pre-line;overflow-wrap:anywhere;pointer-events:none;font-size:.85rem;line-height:1.55;font-variant-numeric:tabular-nums}
+.chart-tooltip[hidden]{display:none}
 </style>
 </head>
 <body><main>
@@ -94,4 +99,4 @@
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
   <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
-</main><script src="/app.js?v=traffic4" defer></script></body></html>
+</main><script src="/app.js?v=traffic5" defer></script></body></html>

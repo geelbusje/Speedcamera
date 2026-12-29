@@ -259,6 +259,52 @@ document.addEventListener('keydown', event => {
 const chartDirections = ['Afferden uit', 'Afferden in', 'Onbekend'];
 const chartColors = ['out', 'in', 'unknown'];
 const numberFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 1});
+// One shared tooltip: no extra network requests and no changes to measurement data.
+const chartTooltip = document.createElement('div');
+chartTooltip.className = 'chart-tooltip';
+chartTooltip.id = 'chart-tooltip';
+chartTooltip.setAttribute('role', 'tooltip');
+chartTooltip.hidden = true;
+document.body.append(chartTooltip);
+let tooltipRow = null;
+function hideChartTooltip() {
+  chartTooltip.hidden = true;
+  tooltipRow = null;
+}
+function showChartTooltip(row, lines) {
+  tooltipRow = row;
+  chartTooltip.textContent = lines.join('\n');
+  chartTooltip.hidden = false;
+  const anchor = row.querySelector('.bar-track').getBoundingClientRect();
+  const gap = 8;
+  const width = chartTooltip.offsetWidth, height = chartTooltip.offsetHeight;
+  const left = Math.max(gap, Math.min(anchor.left + anchor.width / 2 - width / 2,
+    document.documentElement.clientWidth - width - gap));
+  const above = anchor.top - height - gap;
+  const top = above >= gap ? above : Math.min(anchor.bottom + gap,
+    Math.max(gap, window.innerHeight - height - gap));
+  chartTooltip.style.left = left + 'px';
+  chartTooltip.style.top = top + 'px';
+}
+function bindChartTooltip(row, lines) {
+  row.tabIndex = 0;
+  row.setAttribute('role', 'img');
+  row.setAttribute('aria-label', lines.join(' · '));
+  const show = () => showChartTooltip(row, lines);
+  const hide = () => { if (tooltipRow === row) hideChartTooltip(); };
+  row.addEventListener('pointerenter', event => { if (event.pointerType !== 'touch') show(); });
+  row.addEventListener('pointerleave', event => { if (event.pointerType !== 'touch') hide(); });
+  row.addEventListener('focus', show);
+  row.addEventListener('blur', hide);
+  row.addEventListener('click', show);
+}
+document.addEventListener('pointerdown', event => {
+  if (tooltipRow && !tooltipRow.contains(event.target)) hideChartTooltip();
+});
+document.addEventListener('keydown', event => { if (event.key === 'Escape') hideChartTooltip(); });
+window.addEventListener('scroll', hideChartTooltip, {passive: true, capture: true});
+window.addEventListener('resize', hideChartTooltip);
+
 function barRow(label, values, max, unit = '', solidColor = null) {
   const row = document.createElement('div'); row.className = 'bar-row';
   const name = document.createElement('span'); name.textContent = label;
@@ -272,11 +318,14 @@ function barRow(label, values, max, unit = '', solidColor = null) {
     track.append(fill);
   });
   const number = document.createElement('span'); number.textContent = total == null ? '—' : numberFormat.format(total) + unit;
-  if (!solidColor) {
-    row.title = chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0)).join(' · ');
-    row.setAttribute('aria-label', label + ', ' + row.title);
-  }
-  row.append(name, track, number); return row;
+  const lines = solidColor
+    ? [label, unit ? 'Gemiddelde snelheid: ' + (total == null ? 'Geen snelheidsmeting' : number.textContent)
+      : 'Aantal voertuigen: ' + number.textContent]
+    : [label, 'Totaal: ' + number.textContent + ' voertuigen',
+      ...chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0))];
+  row.append(name, track, number);
+  bindChartTooltip(row, lines);
+  return row;
 }
 function stackedBars(id, entries, split = false) {
   const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
@@ -312,6 +361,7 @@ async function loadStatistics() {
       const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
       title.textContent = label; number.textContent = value; card.append(title, number); return card;
     }));
+    hideChartTooltip();
     stackedBars('hour-chart', stats.hourBlocks || [], true);
     stackedBars('weekday-chart', stats.weekdays || []);
     stackedBars('band-chart', stats.speedBands || []);
