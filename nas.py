@@ -864,7 +864,8 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         draw.text(((x - 6) * sx, (y - 45) * sy), label, fill="#ffffff", font=label_font, stroke_width=2, stroke_fill="#0b141a")
     draw.rectangle((0, 0, image.width, 82 * sy), fill="#0b141a")
     draw.text((18 * sx, 5 * sy), f"{speed} km/u  |  {direction}", fill="#63ffcf", font=speed_font)
-    draw.text((18 * sx, 50 * sy), f"{now:%d-%m-%Y %H:%M:%S} UTC  |  Kanaal {channel}  |  {elapsed:.2f} s",
+    local_now = now.astimezone(ZoneInfo("Europe/Amsterdam"))
+    draw.text((18 * sx, 50 * sy), f"{local_now:%d-%m-%Y %H:%M:%S}  |  Kanaal {channel}  |  {elapsed:.2f} s",
               fill="white", font=label_font)
     output = io.BytesIO()
     image.save(output, "JPEG", quality=95, subsampling=0)
