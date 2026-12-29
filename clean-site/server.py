@@ -31,31 +31,49 @@ MAX_FILE = 1024 * 1024
 
 
 GALLERY_PAGE_SIZE = 40
+DIRECTIONS = ("Afferden uit", "Afferden in", "Onbekend")
+DIRECTION_RANK = "CASE m.direction WHEN 'A-B' THEN 0 WHEN 'B-A' THEN 1 ELSE 2 END"
+DIRECTION_LABEL = "CASE m.direction WHEN 'A-B' THEN 'Afferden uit' WHEN 'B-A' THEN 'Afferden in' ELSE 'Onbekend' END"
+GALLERY_ORDERS = {
+    "newest": "p.name DESC",
+    "oldest": "p.name ASC",
+    "speed-desc": "coalesce(m.speed, p.speed) IS NULL, coalesce(m.speed, p.speed) DESC, p.name DESC",
+    "speed-asc": "coalesce(m.speed, p.speed) IS NULL, coalesce(m.speed, p.speed) ASC, p.name DESC",
+    "direction-out": DIRECTION_RANK + ", p.name DESC",
+    "direction-in": "CASE m.direction WHEN 'B-A' THEN 0 WHEN 'A-B' THEN 1 ELSE 2 END, p.name DESC",
+}
 
 
-def gallery_filters(query):
-    """Build a parameterized filter for read-only gallery queries."""
+def direction_label(value):
+    return {"A-B": DIRECTIONS[0], "B-A": DIRECTIONS[1]}.get(value, DIRECTIONS[2])
+
+
+def date_filters(query, name):
+    """Match Dutch calendar dates against the UTC timestamp in the filename."""
     clauses, values = [], []
-    def value(key):
-        return query.get(key, [""])[0].strip()
-
     local = ZoneInfo("Europe/Amsterdam")
     dates = {}
     for key in ("from", "to"):
-        raw = value(key)
+        raw = query.get(key, [""])[0].strip()
         if raw:
             if not re.fullmatch(r"\d{4}-\d{2}-\d{2}", raw):
                 raise ValueError("Gebruik een geldige datum.")
             dates[key] = datetime.strptime(raw, "%Y-%m-%d").replace(tzinfo=local)
     if dates.get("from") and dates.get("to") and dates["from"] > dates["to"]:
         raise ValueError("De einddatum ligt voor de begindatum.")
-    # Stored names begin with the UTC timestamp. Convert local day boundaries
-    # (including summer/winter time) to indexed filename ranges.
     for key, op in (("from", ">="), ("to", "<")):
         if key in dates:
             boundary = dates[key] + (timedelta(days=1) if key == "to" else timedelta())
-            clauses.append(f"p.name {op} ?")
+            clauses.append(f"{name} {op} ?")
             values.append(boundary.astimezone(timezone.utc).strftime("%Y%m%dT%H%M%S"))
+    return clauses, values
+
+
+def gallery_filters(query):
+    """Build a parameterized filter for read-only gallery queries."""
+    clauses, values = date_filters(query, "p.name")
+    def value(key):
+        return query.get(key, [""])[0].strip()
 
     speeds = {}
     for key, op in (("min", ">="), ("max", "<=")):
@@ -73,15 +91,24 @@ def gallery_filters(query):
     for key, column in (("vehicle", "p.vehicle"), ("color", "p.color"), ("direction", "m.direction")):
         raw = value(key)
         if raw:
-            clauses.append(f"coalesce(nullif({column}, ''), 'Onbekend') = ?")
-            values.append(raw)
+            if key == "direction":
+                label = {"A-B": DIRECTIONS[0], "B-A": DIRECTIONS[1]}.get(raw, raw)
+                if label not in DIRECTIONS:
+                    raise ValueError("Kies een geldige rijrichting.")
+                clauses.append(f"({DIRECTION_LABEL}) = ?")
+                values.append(label)
+            else:
+                clauses.append(f"coalesce(nullif({column}, ''), 'Onbekend') = ?")
+                values.append(raw)
 
     search = value("q")
     if len(search) > 100:
         raise ValueError("De zoektekst mag maximaal 100 tekens bevatten.")
     # Search metadata, not image contents. Each word must match somewhere.
     # instr uses literal text: % and _ aren't wildcards.
-    fields = "p.name || ' ' || coalesce(m.speed, p.speed, '') || ' km/u ' || coalesce(m.direction, 'Onbekend') || ' ' || coalesce(p.vehicle, 'Onbekend') || ' ' || coalesce(p.color, 'Onbekend')"
+    fields = ("p.name || ' ' || coalesce(m.speed, p.speed, '') || ' km/u ' || "
+              "coalesce(m.direction, 'Onbekend') || ' ' || (" + DIRECTION_LABEL +
+              ") || ' ' || coalesce(p.vehicle, 'Onbekend') || ' ' || coalesce(p.color, 'Onbekend')")
     for term in search.lower().split():
         if re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?", term):
             clauses.append("substr(measurement_time(p.name), 12, ?) = ?")
@@ -99,6 +126,9 @@ def gallery_filters(query):
 
 def gallery_page(db, query, page):
     where, params = gallery_filters(query)
+    order = GALLERY_ORDERS.get(query.get("sort", ["newest"])[0])
+    if order is None:
+        raise ValueError("Kies een geldige sortering.")
     db.create_function("measurement_time", 1, measurement_time, deterministic=True)
     source = " FROM photo p LEFT JOIN measurement m ON m.name=p.name"
     # Keep the count and page on the same short read snapshot; no writes or
@@ -107,14 +137,73 @@ def gallery_page(db, query, page):
     try:
         total = db.execute("SELECT count(*)" + (source + where if where else " FROM photo"), params).fetchone()[0]
         rows = db.execute("SELECT p.name, coalesce(m.speed, p.speed), m.direction, p.vehicle, p.color" +
-                          source + where + " ORDER BY p.name DESC LIMIT ? OFFSET ?",
+                          source + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
                           (*params, GALLERY_PAGE_SIZE, page * GALLERY_PAGE_SIZE)).fetchall()
     finally:
         db.rollback()
     return {"total": total, "photos": [
         {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
-         "speed": speed, "direction": direction, "vehicle": vehicle, "color": color}
+         "speed": speed, "direction": direction, "directionLabel": direction_label(direction),
+         "vehicle": vehicle, "color": color}
         for name, speed, direction, vehicle, color in rows]}
+
+
+SPEED_BANDS = ("< 25", "25–35", "> 35–45", "> 45–55", "> 55–65", "> 65")
+BAND_CONDITIONS = (
+    "speed < 25", "speed BETWEEN 25 AND 35", "speed > 35 AND speed <= 45",
+    "speed > 45 AND speed <= 55", "speed > 55 AND speed <= 65", "speed > 65",
+)
+
+
+def traffic_statistics(db, query):
+    """Aggregate all measurements, including those without a photo, using one read-only query.
+
+    Group UTC hours before converting to Dutch time: this keeps timezone work
+    proportional to the number of active hours, not the number of vehicles.
+    """
+    clauses, params = date_filters(query, "name")
+    where = " WHERE " + " AND ".join(clauses) if clauses else ""
+    expressions = ", ".join(f"count(CASE WHEN {condition} THEN 1 END)" for condition in BAND_CONDITIONS)
+    sql = ("SELECT substr(name,1,11), direction, count(*), count(speed), "
+           "sum(speed), min(speed), max(speed), " + expressions +
+           " FROM measurement" + where + " GROUP BY 1, 2")
+    by_hour = [[0] * len(DIRECTIONS) for _ in range(24)]
+    by_weekday = [[0] * len(DIRECTIONS) for _ in range(7)]
+    by_band = [[0] * len(DIRECTIONS) for _ in SPEED_BANDS]
+    by_direction = [[0, 0, 0] for _ in DIRECTIONS]  # count, measured, sum
+    total = measured = speed_sum = untimed = 0
+    low = high = None
+    local = ZoneInfo("Europe/Amsterdam")
+    for hour, direction, count, n, subtotal, minimum, maximum, *bands in db.execute(sql, params):
+        d = DIRECTIONS.index(direction_label(direction))
+        total += count
+        measured += n
+        speed_sum += subtotal or 0
+        by_direction[d][0] += count
+        by_direction[d][1] += n
+        by_direction[d][2] += subtotal or 0
+        if n:
+            low = minimum if low is None else min(low, minimum)
+            high = maximum if high is None else max(high, maximum)
+        for i, band_count in enumerate(bands):
+            by_band[i][d] += band_count
+        try:
+            stamp = datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc).astimezone(local)
+            by_hour[stamp.hour][d] += count
+            by_weekday[stamp.weekday()][d] += count
+        except (ValueError, TypeError):
+            untimed += count
+    return {
+        "total": total, "measured": measured, "average": speed_sum / measured if measured else None,
+        "minimum": low, "maximum": high, "untimed": untimed,
+        "directions": [[label, aggregate[0]] for label, aggregate in zip(DIRECTIONS, by_direction)],
+        "directionSpeeds": [[label, aggregate[2] / aggregate[1] if aggregate[1] else None]
+                            for label, aggregate in zip(DIRECTIONS, by_direction)],
+        "hourBlocks": [[f"{hour:02d}:00–{hour:02d}:59", counts] for hour, counts in enumerate(by_hour)],
+        "weekdays": list(zip(("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"), by_weekday)),
+        "speedBands": list(zip(SPEED_BANDS, by_band)),
+        "bands": [sum(by_band[0]), sum(by_band[1]), sum(map(sum, by_band[2:]))],
+    }
 
 
 class Handler(SimpleHTTPRequestHandler):
@@ -126,7 +215,11 @@ class Handler(SimpleHTTPRequestHandler):
         if route.path in ("/gallery", "/statistics"):
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
             if not database.is_file():
-                return self.reply(200, {"photos": [], "total": 0} if route.path == "/gallery" else {"total": 0, "measured": 0, "hours": [], "directions": [], "bands": []})
+                if route.path == "/gallery":
+                    return self.reply(200, {"photos": [], "total": 0})
+                with closing(sqlite3.connect(":memory:")) as empty:
+                    empty.execute("CREATE TABLE measurement(name TEXT, speed INTEGER, direction TEXT)")
+                    return self.reply(200, traffic_statistics(empty, {}))
             try:
                 query = parse_qs(route.query)
                 page = max(0, min(1000000, int(query.get("page", ["0"])[0])))
@@ -134,17 +227,7 @@ class Handler(SimpleHTTPRequestHandler):
                     if route.path == "/gallery":
                         result = gallery_page(db, query, page)
                         return self.reply(200, result)
-                    total, measured, avg, low, high = db.execute(
-                        "SELECT count(*), count(speed), avg(speed), min(speed), max(speed) FROM measurement").fetchone()
-                    hours = db.execute("SELECT substr(name,1,11), count(*) FROM measurement GROUP BY 1 ORDER BY 1 DESC LIMIT 48").fetchall()
-                    directions = db.execute("SELECT direction, count(*) FROM measurement GROUP BY direction").fetchall()
-                    bands = db.execute("""SELECT count(CASE WHEN speed < 25 THEN 1 END),
-                        count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END),
-                        count(CASE WHEN speed > 35 THEN 1 END) FROM measurement""").fetchone()
-                    return self.reply(200, {"total": total, "measured": measured, "average": avg,
-                        "minimum": low, "maximum": high, "hours": [
-                        (measurement_time(hour + "0000")[:13] + ":00", count) for hour, count in reversed(hours)],
-                        "directions": directions, "bands": bands})
+                    return self.reply(200, traffic_statistics(db, query))
             except (ValueError, OverflowError) as error:
                 return self.reply(400, {"message": str(error)})
             except (OSError, sqlite3.Error) as error:
@@ -181,7 +264,7 @@ class Handler(SimpleHTTPRequestHandler):
                         "SELECT name, speed, direction FROM measurement ORDER BY name DESC LIMIT 50"
                     ).fetchall()
                 return self.reply(200, {"measurements": [
-                    {"time": measurement_time(row[0]), "speed": row[1], "direction": row[2],
+                    {"time": measurement_time(row[0]), "speed": row[1], "direction": row[2], "directionLabel": direction_label(row[2]),
                      "photo": "/vehicle-photo/" + row[0] if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", row[0]) and (Path("/data/fotos") / row[0]).is_file() else None} for row in rows
                 ]})
             except sqlite3.Error as error:

@@ -17,6 +17,27 @@
 #gallery-grid button{min-width:0}#gallery-grid span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 @media(max-width:850px){#gallery-filters{grid-template-columns:repeat(2,minmax(0,1fr));padding:12px}#gallery-grid span{font-size:clamp(.65rem,2.4vw,.85rem);padding:5px 6px}}
 @media(max-width:420px){#gallery-filters{grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}#gallery-filters .filter-actions button{flex:1;padding:10px 8px}}
+
+#statistics-filters{display:flex;flex-wrap:wrap;gap:12px;align-items:end;margin:16px 0 20px}
+#statistics-filters label{display:grid;gap:5px;font-size:.82rem;color:#ddd;font-weight:650;flex:1;min-width:145px}
+#statistics-filters input{width:100%;height:44px;background:#14151a;color:#f5f5f5;border:1px solid #494b55;border-radius:6px;padding:8px;font:inherit;font-size:16px}
+#statistics-filters button[type=reset]{background:#353640}
+.chart-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}
+.chart-grid .wide{grid-column:1/-1}
+.hour-groups{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px 24px}
+.chart-desc{font-size:.84rem;margin:0 0 14px;color:#bfc0c8}
+.chart-legend{display:flex;gap:10px 22px;flex-wrap:wrap;margin:20px 0 8px;color:#e5e5e9;font-size:.86rem}
+.chart-legend span{display:flex;align-items:center;gap:7px}.chart-legend i{width:12px;height:12px;border-radius:3px}
+.out{background:#ff6175}.in{background:#5db9f3}.unknown{background:#a5a9b5}
+.bar-row{grid-template-columns:minmax(95px,1fr) minmax(50px,2fr) minmax(38px,auto);margin:8px 0;gap:8px;font-variant-numeric:tabular-nums}
+.bar-row>span:last-child{text-align:right}
+.bar-track{display:flex;height:13px;border-radius:4px;overflow:hidden}
+.bar-track .segment{height:100%;flex-shrink:0}
+#gallery-grid strong{padding-bottom:4px}
+#gallery-grid .photo-direction{padding-top:0;padding-bottom:10px;color:#d4d7df;font-weight:600}
+#gallery-grid .photo-direction.out-text{color:#ff8794}#gallery-grid .photo-direction.in-text{color:#83ccf9}
+@media(max-width:850px){.chart-grid,.hour-groups{grid-template-columns:1fr}.bar-row{font-size:.78rem;gap:6px}.chart-grid article{padding:12px}}
+@media(max-width:420px){#statistics-filters label{min-width:0;flex:1 1 100%}#statistics-filters button{flex:1;padding:10px 8px}}
 </style>
 </head>
 <body><main>
@@ -30,23 +51,38 @@
       <label>Tot en met datum<input name="to" type="date"></label>
       <label>Min. snelheid (km/u)<input name="min" type="number" min="0" max="99999" step="any" placeholder="Geen minimum"></label>
       <label>Max. snelheid (km/u)<input name="max" type="number" min="0" max="99999" step="any" placeholder="Geen maximum"></label>
-      <label>Rijrichting<select name="direction"><option value="">Alle richtingen</option><option value="A-B">A → B</option><option value="B-A">B → A</option><option>Onbekend</option></select></label>
+      <label>Rijrichting<select name="direction"><option value="">Alle richtingen</option><option value="A-B">Afferden uit</option><option value="B-A">Afferden in</option><option>Onbekend</option></select></label>
       <label>Voertuigtype<select name="vehicle"><option value="">Alle typen</option><option>Personenauto</option><option>Bestelauto</option><option>Motorfiets</option><option>Overig</option><option>Onbekend</option></select></label>
       <label>Kleur<select name="color"><option value="">Alle kleuren</option><option>Wit</option><option>Zwart</option><option>Grijs</option><option>Zilver</option><option>Rood</option><option>Blauw</option><option>Groen</option><option>Geel</option><option>Oranje</option><option>Bruin</option><option>Beige</option><option>Overig</option><option>Onbekend</option></select></label>
+      <label>Sorteren op<select name="sort">
+        <option value="newest">Nieuwste eerst</option><option value="oldest">Oudste eerst</option>
+        <option value="speed-desc">Snelheid: hoog → laag</option><option value="speed-asc">Snelheid: laag → hoog</option>
+        <option value="direction-out">Richting: Afferden uit eerst</option><option value="direction-in">Richting: Afferden in eerst</option>
+      </select></label>
       <div class="filter-actions"><button type="submit">Zoeken / filteren</button><button type="reset">Filters wissen</button></div>
     </form>
     <div id="gallery-grid"></div>
-    <div class="pager"><button id="gallery-newer">Nieuwere</button><span id="gallery-page" role="status"></span><button id="gallery-older">Oudere</button></div>
+    <div class="pager"><button id="gallery-newer">Vorige pagina</button><span id="gallery-page" role="status"></span><button id="gallery-older">Volgende pagina</button></div>
     <details><summary>Alle recente metingen</summary><p id="measurements-status">Metingen laden.</p><ul id="measurements"></ul></details>
   </section>
   <section id="analysis" aria-label="Verkeersstatistieken">
     <div class="eyebrow">02 / Verkeersanalyse</div><h2>Uitgebreide statistieken</h2>
-    <p>Alle opgeslagen metingen in de database.</p>
+    <p>Alle gemeten passages, ook zonder foto. Kies eventueel een periode in Nederlandse tijd.</p>
+    <form id="statistics-filters" aria-label="Statistiekperiode">
+      <label>Vanaf datum<input name="from" type="date"></label>
+      <label>Tot en met datum<input name="to" type="date"></label>
+      <button type="submit">Toon periode</button><button type="reset">Alle metingen</button>
+    </form>
     <div id="metrics"></div>
+    <div class="chart-legend" aria-label="Richtingen">
+      <span><i class="out"></i>Afferden uit</span><span><i class="in"></i>Afferden in</span><span><i class="unknown"></i>Onbekend</span>
+    </div>
     <div class="chart-grid">
-      <article><h3>Verkeer per uur</h3><div id="hour-chart"></div></article>
-      <article><h3>Snelheidsverdeling</h3><div id="band-chart"></div></article>
-      <article><h3>Rijrichting</h3><div id="direction-chart"></div></article>
+      <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode.</p><div id="hour-chart" class="hour-groups"></div></article>
+      <article><h3>Voertuigen per dag van de week</h3><p class="chart-desc">Totaal per weekdag binnen de periode.</p><div id="weekday-chart"></div></article>
+      <article><h3>Voertuigen per rijrichting</h3><p class="chart-desc">Aantal passages per richting.</p><div id="direction-chart"></div></article>
+      <article><h3>Snelheidsverdeling</h3><p class="chart-desc">Aantal voertuigen per snelheidsklasse (km/u).</p><div id="band-chart"></div></article>
+      <article><h3>Gemiddelde snelheid per richting</h3><p class="chart-desc">Gemiddelde gemeten snelheid in km/u.</p><div id="direction-speed-chart"></div></article>
     </div>
     <p id="analysis-status" role="status"></p>
   </section>
@@ -58,4 +94,4 @@
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
   <footer id="system"><div><div class="eyebrow">03 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer>
-</main><script src="/app.js?v=gallery3" defer></script></body></html>
+</main><script src="/app.js?v=traffic4" defer></script></body></html>

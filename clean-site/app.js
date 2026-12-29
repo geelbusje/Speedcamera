@@ -41,6 +41,10 @@ function formatMeasurementTime(value) {
   return `${Number(day)} ${months[Number(month) - 1]} ${year} – ${hour}:${minute}:${second}`;
 }
 
+function directionName(item) {
+  return item.directionLabel || ({'A-B':'Afferden uit','B-A':'Afferden in'}[item.direction] || 'Onbekend');
+}
+
 const measurementLabelObserver = new ResizeObserver(entries => {
   for (const {target: label} of entries) fitMeasurementLabel(label);
 });
@@ -70,7 +74,7 @@ async function showMeasurements() {
       if (Number(item.speed) > 35) label.style.color = '#ff456c';
       const labelText = document.createElement('span');
       labelText.style.display = 'inline-block';
-      labelText.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${item.direction || 'richting onbekend'}`;
+      labelText.textContent = `${item.speed} km/u · ${formatMeasurementTime(item.time)} · ${directionName(item)}`;
       label.append(labelText);
       if (item.photo) {
         const photo = document.createElement('img');
@@ -175,8 +179,11 @@ async function loadGallery(page = galleryPage) {
       time.title = time.textContent;
       const speed = document.createElement('strong');
       speed.textContent = item.speed == null ? 'Snelheid onbekend' : item.speed + ' km/u';
-      button.title = [item.vehicle, item.color, item.direction].filter(Boolean).join(' · ');
-      button.append(img, time, speed);
+      const direction = document.createElement('span');
+      direction.textContent = directionName(item);
+      direction.className = 'photo-direction' + (item.direction === 'A-B' ? ' out-text' : item.direction === 'B-A' ? ' in-text' : '');
+      button.title = [item.vehicle, item.color, directionName(item)].filter(Boolean).join(' · ');
+      button.append(img, time, speed, direction);
       button.onclick = () => { photoIndex = index; showPhoto(); if (!viewer.open) viewer.showModal(); };
       return button;
     }));
@@ -212,13 +219,14 @@ filterForm.addEventListener('submit', event => {
   }
   applyGalleryFilters(query);
 });
+filterForm.elements.sort.addEventListener('change', () => filterForm.requestSubmit());
 filterForm.addEventListener('reset', () => applyGalleryFilters(new URLSearchParams()));
 function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
   byId('photo-large').src = item.photo;
   byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time) +
-    (item.speed == null ? '' : ' · ' + item.speed + ' km/u');
+    (item.speed == null ? '' : ' · ' + item.speed + ' km/u') + ' · ' + directionName(item);
   byId('photo-prev').disabled = photoIndex === 0 && galleryPage === 0;
   byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
 }
@@ -248,44 +256,84 @@ document.addEventListener('keydown', event => {
     event.preventDefault(); adjacent(event.key === 'ArrowLeft' ? -1 : 1);
   }
 });
-function bars(id, values) {
-  const box = byId(id), max = Math.max(1, ...values.map(v => v[1]));
-  box.replaceChildren(...values.map(([label, count]) => {
-    const row = document.createElement('div'); row.className = 'bar-row';
-    const name = document.createElement('span'); name.textContent = label;
-    const track = document.createElement('div'); track.className = 'bar-track';
-    const fill = document.createElement('div'); fill.className = 'bar-fill';
-    fill.style.width = count / max * 100 + '%'; track.append(fill);
-    const number = document.createElement('span'); number.textContent = count.toLocaleString('nl-NL');
-    row.append(name, track, number); return row;
-  }));
+const chartDirections = ['Afferden uit', 'Afferden in', 'Onbekend'];
+const chartColors = ['out', 'in', 'unknown'];
+const numberFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 1});
+function barRow(label, values, max, unit = '', solidColor = null) {
+  const row = document.createElement('div'); row.className = 'bar-row';
+  const name = document.createElement('span'); name.textContent = label;
+  const track = document.createElement('div'); track.className = 'bar-track'; track.setAttribute('aria-hidden', 'true');
+  const total = values.every(v => v == null) ? null : values.reduce((sum, value) => sum + (value || 0), 0);
+  values.forEach((value, i) => {
+    if (!value) return;
+    const fill = document.createElement('div');
+    fill.className = 'segment ' + (solidColor || chartColors[i]);
+    fill.style.width = (value / max * 100) + '%';
+    track.append(fill);
+  });
+  const number = document.createElement('span'); number.textContent = total == null ? '—' : numberFormat.format(total) + unit;
+  if (!solidColor) {
+    row.title = chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0)).join(' · ');
+    row.setAttribute('aria-label', label + ', ' + row.title);
+  }
+  row.append(name, track, number); return row;
 }
+function stackedBars(id, entries, split = false) {
+  const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
+  const box = byId(id);
+  const rows = entries.map(([label, values]) => barRow(label, values, max));
+  if (split) {
+    const groups = [rows.slice(0,12),rows.slice(12)].map(items => {
+      const group = document.createElement('div'); group.append(...items); return group;
+    });
+    box.replaceChildren(...groups);
+  } else box.replaceChildren(...rows);
+}
+function directionBars(id, entries, unit = '') {
+  const max = Math.max(1, ...entries.map(([, value]) => value || 0));
+  byId(id).replaceChildren(...entries.map(([label,value]) =>
+    barRow(label, [value], max, unit, chartColors[chartDirections.indexOf(label)] || 'unknown')));
+}
+const statisticsForm = byId('statistics-filters');
+let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
 async function loadStatistics() {
+  const request = ++statisticsRequest;
   try {
-    const response = await fetch('/statistics', {cache:'no-store'});
-    if (!response.ok) throw new Error('Statistieken tijdelijk niet beschikbaar.');
+    const response = await fetch('/statistics?' + statisticsQuery, {cache:'no-store'});
     const stats = await response.json();
-    const speed = value => value == null ? '—' : Number(value).toLocaleString('nl-NL', {maximumFractionDigits:1}) + ' km/u';
+    if (request !== statisticsRequest) return;
+    if (!response.ok) throw new Error(stats.message || 'Statistieken tijdelijk niet beschikbaar.');
+    const speed = value => value == null ? '—' : numberFormat.format(value) + ' km/u';
     const over = stats.bands?.[2] || 0;
-    const metrics = [['Metingen', stats.total], ['Gemiddeld', speed(stats.average)],
+    const metrics = [['Voertuigen', numberFormat.format(stats.total)], ['Gemiddeld', speed(stats.average)],
       ['Minimum', speed(stats.minimum)], ['Maximum', speed(stats.maximum)],
-      ['Boven 35 km/u', stats.measured ? (100 * over / stats.measured).toLocaleString('nl-NL', {maximumFractionDigits:1}) + '%' : '—']];
+      ['Boven 35 km/u', stats.measured ? numberFormat.format(100 * over / stats.measured) + '%' : '—']];
     byId('metrics').replaceChildren(...metrics.map(([label, value]) => {
       const card = document.createElement('div'), title = document.createElement('span'), number = document.createElement('strong');
       title.textContent = label; number.textContent = value; card.append(title, number); return card;
     }));
-    bars('band-chart', ['Onder 25','25–35','Boven 35'].map((label, i) => [label, stats.bands?.[i] || 0]));
-    bars('direction-chart', stats.directions || []);
-    const hours = stats.hours || [], max = Math.max(1, ...hours.map(h => h[1]));
-    const plot = document.createElement('div'); plot.className = 'hour-bars';
-    for (const [hour, count] of hours) {
-      const col = document.createElement('div');
-      col.style.height = (100 * count / max) + '%'; col.title = hour + ': ' + count;
-      plot.append(col);
-    }
-    byId('hour-chart').replaceChildren(plot);
-    byId('analysis-status').textContent = 'Uurgrafiek toont de laatste 48 actieve uren.';
-  } catch (error) { byId('analysis-status').textContent = error.message; }
+    stackedBars('hour-chart', stats.hourBlocks || [], true);
+    stackedBars('weekday-chart', stats.weekdays || []);
+    stackedBars('band-chart', stats.speedBands || []);
+    directionBars('direction-chart', stats.directions || []);
+    directionBars('direction-speed-chart', stats.directionSpeeds || [], ' km/u');
+    byId('analysis-status').textContent = stats.total
+      ? numberFormat.format(stats.total) + ' passages in de gekozen periode.' +
+        (stats.untimed ? ' ' + numberFormat.format(stats.untimed) + ' zonder geldige tijd ontbreken in de uur- en weekdaggrafiek.' : '')
+      : 'Geen metingen in de gekozen periode.';
+  } catch (error) {
+    if (request === statisticsRequest) byId('analysis-status').textContent = error.message;
+  }
 }
+statisticsForm.addEventListener('submit', event => {
+  event.preventDefault();
+  statisticsQuery = new URLSearchParams();
+  for (const [key, value] of new FormData(statisticsForm)) if (value) statisticsQuery.set(key, value);
+  loadStatistics();
+});
+statisticsForm.addEventListener('reset', () => {
+  statisticsQuery = new URLSearchParams();
+  loadStatistics();
+});
 loadGallery(); loadStatistics();
 setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); }, 30000);
