@@ -3,10 +3,55 @@ import hashlib
 import json
 import math
 import os
+import re
 import threading
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
+
+
+# Date in the recording filename is authoritative; never use FTP mtime.
+def filename_time(path):
+    match = re.search(r'(?<!\d)(\d{8})[T_ -]?(\d{6})(Z)?(?!\d)', Path(path).stem, re.I)
+    if not match:
+        raise ValueError('Geen herkenbare opnametijd in de videobestandsnaam.')
+    try:
+        stamp = datetime.strptime(match[1] + match[2], '%Y%m%d%H%M%S')
+    except ValueError as error:
+        raise ValueError('Ongeldige opnametijd in de videobestandsnaam.') from error
+    zone = timezone.utc if match[3] else ZoneInfo('Europe/Amsterdam')
+    return stamp.replace(tzinfo=zone).astimezone(timezone.utc)
+
+
+REBUILD_MIGRATION = 'filename-time-rebuild-20261229-v1'
+
+
+def clear_old_measurements_once(app):
+    """Erase only derived measurement data, once per existing data volume.
+
+    The caller must have verified the calibration, a readable video source and
+    the recognition model. Original videos and calibration are never touched.
+    If interrupted before the marker commits, repeat cleanup before importing.
+    """
+    with app.PHOTO_LOCK:
+        if app.archive.execute('SELECT 1 FROM migration WHERE name=?', (REBUILD_MIGRATION,)).fetchone():
+            return False
+        photos = app.ROOT / 'fotos'
+        if photos.is_symlink() or not photos.is_dir():
+            raise ValueError('Ongeldige fotomap; archief niet gewist.')
+        # Only the managed gallery directory is cleared. Stream entries rather
+        # than building a potentially huge list on the NAS.
+        with os.scandir(photos) as entries:
+            for entry in entries:
+                if entry.is_file(follow_symlinks=False) or entry.is_symlink():
+                    os.unlink(entry.path)
+        with app.archive:
+            for table in ('video_file', 'video_passage', 'video_source', 'measurement', 'photo', 'recognition'):
+                app.archive.execute('DELETE FROM ' + table)
+            app.archive.execute('INSERT INTO migration VALUES (?)', (REBUILD_MIGRATION,))
+        app.archive.execute('PRAGMA wal_checkpoint(PASSIVE)')
+        return True
 
 def video_options(value, validate):
     config = validate(value)
@@ -37,6 +82,10 @@ class VideoImport:
             app.archive.execute('''CREATE TABLE IF NOT EXISTS video_source (
                 source TEXT PRIMARY KEY, config TEXT NOT NULL, channel INTEGER NOT NULL,
                 start TEXT NOT NULL)''')
+            app.archive.execute('''CREATE TABLE IF NOT EXISTS video_file (
+                path TEXT NOT NULL, channel INTEGER NOT NULL, size INTEGER NOT NULL,
+                mtime_ns INTEGER NOT NULL, source TEXT NOT NULL,
+                PRIMARY KEY(path, channel))''')
 
     def update(self, **values):
         with self.lock:
@@ -46,57 +95,78 @@ class VideoImport:
         with self.lock:
             return {**self.state, 'available': self.app.recognition is not None}
 
-    def import_path(self, path, channel=1, start=None, merge=False):
-        """Queue a video that is already available on the server."""
+    def folder_config(self, channel):
         a = self.app
         if a.recognition is None:
             raise ValueError('Voertuigmodel ontbreekt.')
-        path = Path(path)
-        if not path.is_file():
-            raise ValueError('Videobestand bestaat niet.')
         config = a.load_json(a.ROOT / 'metingen.json', {}).get(str(channel))
         if not config:
             raise ValueError(f'Geen meetinstelling voor kanaal {channel}.')
         config = a.calibration(config)
-        expected_meters = os.environ.get('VIDEO_METERS')
-        if expected_meters and abs(config['meters'] - float(expected_meters)) > 0.001:
-            raise ValueError(f'Meetafstand is {config["meters"]} m; verwacht {expected_meters} m. Stel A en B eerst juist in.')
-        start = start or datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-        digest = hashlib.sha256()
-        with path.open('rb') as source_file:
-            for block in iter(lambda: source_file.read(1024 * 1024), b''):
-                digest.update(block)
-        source = hashlib.sha256((digest.hexdigest() + '|' + str(channel) + '|' +
-                                 start.isoformat()).encode()).hexdigest()
-        config_json = json.dumps(config, sort_keys=True)
+        expected = float(os.environ.get('VIDEO_METERS', '11.6'))
+        if abs(config['meters'] - expected) > 0.001:
+            raise ValueError(f'Meetafstand is {config["meters"]} m; verwacht {expected} m. A en B blijven ongewijzigd.')
+        if abs(config['points'][0][0] - config['points'][1][0]) < 20:
+            raise ValueError('Meetpunten liggen te dicht bij elkaar.')
+        return config
+
+    def import_path(self, path, channel=1, start=None, merge=False):
+        """Process one stable local recording synchronously; return True when done."""
+        a = self.app
+        path = Path(path)
+        # Reserve the worker before hashing (never hash a queue while busy).
         with self.lock:
             if self.busy:
                 return False
             self.busy = True
+            self.cancel.clear()
         try:
+            config = self.folder_config(channel)
+            start = filename_time(path) if start is None else start.astimezone(timezone.utc)
+            stat = path.stat()
+            key = str(path.resolve())
+            config_json = json.dumps(config, sort_keys=True)
+            fingerprint = (stat.st_size, stat.st_mtime_ns)
+            with a.PHOTO_LOCK, a.archive:
+                known = a.archive.execute("""SELECT 1 FROM video_file f JOIN video_source s ON s.source=f.source
+                    WHERE f.path=? AND f.channel=? AND f.size=? AND f.mtime_ns=? AND s.start=? AND s.config=?""",
+                    (key, channel, *fingerprint, start.isoformat(), config_json)).fetchone()
+            if known:
+                return True
+            digest = hashlib.sha256()
+            with path.open('rb') as source_file:
+                for block in iter(lambda: source_file.read(1024 * 1024), b''):
+                    digest.update(block)
+            after = path.stat()
+            if (after.st_size, after.st_mtime_ns) != fingerprint:
+                raise ValueError('Video wordt nog geschreven; later opnieuw proberen.')
+            source = hashlib.sha256((digest.hexdigest() + '|' + str(channel) + '|' +
+                                     start.isoformat()).encode()).hexdigest()
             with a.PHOTO_LOCK, a.archive:
                 previous = a.archive.execute('SELECT config FROM video_source WHERE source=?', (source,)).fetchone()
-                if previous and previous[0] != config_json:
-                    raise ValueError('Opname is al met een andere kalibratie verwerkt.')
-                if previous:
-                    already_processed = True
-                else:
-                    already_processed = False
-                    a.archive.execute('INSERT INTO video_source VALUES (?,?,?,?)',
-                                      (source, config_json, channel, start.isoformat()))
-        except Exception:
+            if previous and previous[0] != config_json:
+                raise ValueError('Opname is al met een andere kalibratie verwerkt.')
+            if not previous:
+                self.update(state='processing', source=path.name, received=0, size=stat.st_size,
+                            frames=0, seconds=0, added=0, matched=0, repeated=0, photos=0, without_photo=0,
+                            error=None)
+                self.process(path, source, (config, channel, start, merge), False)
+                if self.status()['state'] != 'done':
+                    raise RuntimeError(self.status().get('error') or self.status()['state'])
+            # Record completed sources only after decoding succeeds. A hard
+            # restart can safely reprocess a partial video and skip its saved passages.
+            after = path.stat()
+            if (after.st_size, after.st_mtime_ns) != fingerprint:
+                raise ValueError('Video is tijdens verwerking gewijzigd; controleer de bron.')
+            with a.PHOTO_LOCK, a.archive:
+                a.archive.execute('INSERT OR IGNORE INTO video_source VALUES (?,?,?,?)',
+                                  (source, config_json, channel, start.isoformat()))
+                a.archive.execute('INSERT OR REPLACE INTO video_file VALUES (?,?,?,?,?)',
+                                  (key, channel, *fingerprint, source))
+            return True
+        finally:
             with self.lock:
                 self.busy = False
-            raise
-        with self.lock:
-            if already_processed:
-                self.busy = False
-                return False
-            self.cancel.clear()
-            self.state = dict(state='processing', source=path.name, received=0, size=path.stat().st_size,
-                              frames=0, seconds=0, added=0, matched=0, repeated=0, photos=0, without_photo=0)
-        threading.Thread(target=self.process, args=(path, source, (config, channel, start, merge), False), daemon=True).start()
-        return True
 
     def upload(self, handler):
         a = self.app
@@ -168,6 +238,8 @@ class VideoImport:
                 if not container.streams.video:
                     raise ValueError('Het bestand bevat geen videobeeld.')
                 stream = container.streams.video[0]
+                # Bound decoder buffers on QNAP; all frames and their PTS remain intact.
+                stream.thread_count = max(1, min(4, int(os.environ.get('VIDEO_DECODE_THREADS', '2'))))
                 duration = float(stream.duration * stream.time_base) if stream.duration else None
                 self.update(duration=duration)
                 for frame in container.decode(stream):

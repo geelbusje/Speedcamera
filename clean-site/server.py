@@ -5,6 +5,7 @@ from urllib.request import Request, urlopen
 import json
 import os
 import sqlite3
+import shutil
 import re
 import sys
 import threading
@@ -42,18 +43,15 @@ class Handler(SimpleHTTPRequestHandler):
                 page = max(0, min(1000000, int(query.get("page", ["0"])[0])))
                 with sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=5) as db:
                     if route.path == "/gallery":
-                        names = sorted((p.name for p in Path("/data/fotos").glob("*.jpg")
-                                        if re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", p.name)), reverse=True)
-                        selected = names[page * 40:(page + 1) * 40]
-                        details = {}
-                        if selected:
-                            placeholders = ",".join("?" for _ in selected)
-                            details = {row[0]: (row[1], row[2]) for row in db.execute(
-                                "SELECT name, speed, direction FROM measurement WHERE name IN (" + placeholders + ")", selected)}
-                        return self.reply(200, {"total": len(names), "photos": [
-                            {"name": name, "photo": "/vehicle-photo/" + name, "time": name[:15],
-                             "speed": details.get(name, (None, None))[0],
-                             "direction": details.get(name, (None, None))[1]} for name in selected]})
+                        # Use SQLite's indexed photo names rather than scanning and
+                        # sorting every JPEG in RAM on every gallery request.
+                        total = db.execute("SELECT count(*) FROM photo").fetchone()[0]
+                        selected = db.execute("""SELECT p.name, m.speed, m.direction
+                            FROM photo p LEFT JOIN measurement m ON m.name=p.name
+                            ORDER BY p.name DESC LIMIT 40 OFFSET ?""", (page * 40,)).fetchall()
+                        return self.reply(200, {"total": total, "photos": [
+                            {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
+                             "speed": speed, "direction": direction} for name, speed, direction in selected]})
                     total, measured, avg, low, high = db.execute(
                         "SELECT count(*), count(speed), avg(speed), min(speed), max(speed) FROM measurement").fetchone()
                     hours = db.execute("SELECT substr(name,1,11), count(*) FROM measurement GROUP BY 1 ORDER BY 1 DESC LIMIT 48").fetchall()
@@ -62,7 +60,8 @@ class Handler(SimpleHTTPRequestHandler):
                         count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END),
                         count(CASE WHEN speed > 35 THEN 1 END) FROM measurement""").fetchone()
                     return self.reply(200, {"total": total, "measured": measured, "average": avg,
-                        "minimum": low, "maximum": high, "hours": list(reversed(hours)),
+                        "minimum": low, "maximum": high, "hours": [
+                        (measurement_time(hour + "0000")[:13] + ":00", count) for hour, count in reversed(hours)],
                         "directions": directions, "bands": bands})
             except (ValueError, OSError, sqlite3.Error) as error:
                 return self.reply(503, {"message": "Gegevens tijdelijk niet beschikbaar: " + str(error)})
@@ -72,15 +71,16 @@ class Handler(SimpleHTTPRequestHandler):
                 return self.send_error(404)
             path = Path("/data/fotos") / name
             try:
-                data = path.read_bytes()
+                file = path.open("rb")
             except OSError:
                 return self.send_error(404)
-            self.send_response(200)
-            self.send_header("Content-Type", "image/jpeg")
-            self.send_header("Content-Length", str(len(data)))
-            self.send_header("Cache-Control", "private, max-age=300")
-            self.end_headers()
-            self.wfile.write(data)
+            with file:
+                self.send_response(200)
+                self.send_header("Content-Type", "image/jpeg")
+                self.send_header("Content-Length", str(os.fstat(file.fileno()).st_size))
+                self.send_header("Cache-Control", "private, max-age=300")
+                self.end_headers()
+                shutil.copyfileobj(file, self.wfile, length=64 * 1024)
             return
         if self.path == "/calibration":
             path = Path("/data/metingen.json")

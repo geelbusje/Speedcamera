@@ -21,7 +21,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlsplit
 from urllib.request import urlopen
-from offline_video import VideoImport
+from offline_video import VideoImport, filename_time, clear_old_measurements_once, REBUILD_MIGRATION
 
 PAGE = None  # Embedded by buildnas.py
 ROOT = Path(os.environ.get("DATA_DIR", "/data"))
@@ -545,7 +545,7 @@ class VehicleRecognition:
         import numpy
 
         self.cv, self.np = cv2, numpy
-        cv2.setNumThreads(4)
+        cv2.setNumThreads(max(1, min(4, int(os.environ.get("VIDEO_CV_THREADS", "2" if os.environ.get("VIDEO_FOLDER") else "4")))))
         directory = Path(os.environ.get("MODEL_DIR", str(ROOT / "model")))
         directory.mkdir(exist_ok=True)
         names = ("deploy.prototxt", "mobilenet_iter_73000.caffemodel")
@@ -1420,9 +1420,16 @@ def watch_video_folder():
     if not configured_folder:
         return
     folder = Path(configured_folder).expanduser()
+    channel = int(os.environ.get("VIDEO_CHANNEL", "1"))
     extensions = {".mp4", ".mkv", ".avi", ".mov", ".ts", ".m4v"}
     stable = {}
     completed = set()
+    # This one-time rebuild is for the QNAP deployment with its read-only
+    # /video-source mount, not arbitrary local video-import installations.
+    rebuild = os.environ.get("VIDEO_REBUILD_ONCE", "1" if folder == Path("/video-source") else "0") == "1"
+    with PHOTO_LOCK:
+        reset_done = not rebuild or bool(archive.execute("SELECT 1 FROM migration WHERE name=?",
+                                                         (REBUILD_MIGRATION,)).fetchone())
     while True:
         try:
             if not folder.is_dir():
@@ -1430,30 +1437,51 @@ def watch_video_folder():
                 time.sleep(15)
                 continue
             video_import.update(folder=str(folder), folder_error=None)
-            for path in sorted(folder.glob("**/*")):
+            # Do not materialize/sort the entire tree. Only one video is
+            # decoded at a time; the next scan handles new FTP arrivals.
+            for path in folder.rglob("*"):
                 if path.suffix.lower() not in extensions or not path.is_file():
                     continue
-                stat = path.stat()
-                key = str(path.resolve())
-                previous = stable.get(key)
-                current = (stat.st_size, stat.st_mtime_ns)
-                if previous != current:
-                    stable[key] = current
-                    completed.discard(key)
-                    continue
-                if key in completed:
-                    continue
                 try:
+                    stat = path.stat()
+                    key = str(path)
+                    previous = stable.get(key)
+                    current = (stat.st_size, stat.st_mtime_ns)
+                    if previous != current:
+                        stable[key] = current
+                        completed.discard(key)
+                        continue
+                    if key in completed or stat.st_size <= 0:
+                        continue
+                    try:
+                        start = filename_time(path)
+                    except ValueError as error:
+                        # No guesses: never measure with a modification time.
+                        print(f"Video overgeslagen ({path.name}): {error}", flush=True)
+                        video_import.update(folder_error=f"{path.name}: {error}")
+                        completed.add(key)
+                        continue
                     preview = ROOT / "clean-site" / "sample.jpg"
-                    if not preview.exists():
-                        preview.parent.mkdir(parents=True, exist_ok=True)
+                    if not reset_done or not preview.exists():
+                        # Before the irreversible one-time reset, verify that
+                        # the active calibration, model and a real video work.
+                        video_import.folder_config(channel)
                         with path.open("rb") as video_file, av.open(video_file) as sample:
                             frame = next(sample.decode(video=0))
-                            frame.reformat(width=800, height=600, format="rgb24").to_image().save(preview)
-                    if video_import.import_path(path, channel=int(os.environ.get("VIDEO_CHANNEL", "1"))):
+                            if not preview.exists():
+                                preview.parent.mkdir(parents=True, exist_ok=True)
+                                frame.reformat(width=800, height=600, format="rgb24").to_image().save(preview)
+                            del frame
+                    if not reset_done:
+                        if clear_old_measurements_once(sys.modules[__name__]):
+                            print("Alle oude meetfoto's en metingen verwijderd. Herverwerking gestart met bestandsnaamtijd en bestaande kalibratie.", flush=True)
+                        reset_done = True
+                    print(f"Video verwerken: {path.name}", flush=True)
+                    if video_import.import_path(path, channel=channel, start=start):
                         completed.add(key)
+                        print(f"Video gereed: {path.name}", flush=True)
                 except Exception as error:
-                    print(f"Video uit map niet verwerkt ({path.name}): {error}", file=sys.stderr)
+                    print(f"Video uit map niet verwerkt ({path.name}): {error}", file=sys.stderr, flush=True)
                     video_import.update(folder_error=f"{path.name}: {error}")
             time.sleep(max(5, int(os.environ.get("VIDEO_SCAN_SECONDS", "15"))))
         except Exception as error:

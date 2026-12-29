@@ -145,3 +145,31 @@ een rechtstreeks leesbare SMB-map op de Hub is niet vastgesteld.
 
 De lokale installatiepakketten zijn bijgewerkt; de draaiende QNAP-installatie
 is hiermee nog niet vervangen.
+
+## Eenmalige QNAP-herverwerking: bestandsnaamtijd (29 december 2026)
+
+De automatische scanner in de bestaande QNAP-app gebruikt nu de datum en tijd
+uit de videobestandsnaam, bijvoorbeeld `20261227T234251.mp4`. Zonder expliciete
+`Z` is dat de Nederlandse lokale tijd (inclusief zomer-/wintertijd); met `Z` is
+het UTC. De passeertijd binnen de video wordt daarbij opgeteld. Bestands-mtime
+wordt alleen gebruikt om te controleren of de FTP-upload klaar is, nooit als
+opnametijd. Bestandsnamen zonder geldige datum worden gemeld en niet gemeten.
+
+Herstart in Container Station de bestaande website én videoscanner zodat beide
+de nieuwe GitHub-code laden. Gebruik **niet** `down -v` en verwijder het
+datavolume niet. Bij de eerste scan op `/video-source` controleert de scanner
+de bewaarde kalibratie (11,6 m), het voertuigmodel en een leesbaar videobeeld.
+Daarna verwijdert hij eenmalig alle oude gegenereerde foto's, metingen,
+fotokoppelingen, herkenningsgegevens en importregistraties. Dit is onomkeerbaar.
+De originele video's, het bewaarde A/B-meetpuntbestand en de modellen blijven
+onaangeroerd. Daarna worden de video's één voor één opnieuw gemeten. Bij een
+herstart blijft een permanente database-markering staan en wordt niet opnieuw
+gewist; een onafgemaakte opname kan worden hervat zonder dubbele passages.
+
+De scanner slaat geen videoframes over, houdt de decoder en OpenCV beperkt tot
+twee threads per onderdeel en herkent reeds verwerkte bestanden zonder de hele
+video opnieuw te lezen. Via `VIDEO_DECODE_THREADS` en `VIDEO_CV_THREADS` kunnen
+deze limieten desgewenst tussen 1 en 4 ingesteld worden. De QNAP-galerij vraagt
+in SQLite alleen de gewenste pagina van 40 foto's op en verstuurt JPEG's in
+kleine blokken. In het scannerlog staat welke video's gereed, mislukt of
+overgeslagen zijn.

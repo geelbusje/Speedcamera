@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
 import nas
-from offline_video import VideoImport, video_options
+from offline_video import VideoImport, video_options, filename_time, clear_old_measurements_once
 
 
 class OfflineVideoTests(unittest.TestCase):
@@ -40,6 +40,61 @@ class OfflineVideoTests(unittest.TestCase):
 
     def save(self, seconds=2, source='source', merge=False, selection=True):
         self.job.save(source, seconds, self.config, 1, self.start, 1, 'A-B', selection, False, merge)
+
+    def test_filename_time_is_local_amsterdam_or_explicit_utc(self):
+        self.assertEqual(filename_time(Path('camera_20261227T234251.mp4')),
+                         datetime(2026, 12, 27, 22, 42, 51, tzinfo=timezone.utc))
+        self.assertEqual(filename_time(Path('camera_20260727T234251.mp4')),
+                         datetime(2026, 7, 27, 21, 42, 51, tzinfo=timezone.utc))
+        self.assertEqual(filename_time(Path('20261227T234251Z.mp4')),
+                         datetime(2026, 12, 27, 23, 42, 51, tzinfo=timezone.utc))
+        for filename in ('wrong.mp4', '20261327T234251.mp4'):
+            with self.assertRaises(ValueError):
+                filename_time(Path(filename))
+
+    def test_reset_erases_only_derived_data_once(self):
+        db = self.app.archive
+        db.executescript('CREATE TABLE migration(name TEXT PRIMARY KEY); CREATE TABLE recognition(name TEXT);')
+        photos = self.app.ROOT / 'fotos'
+        photos.mkdir()
+        (photos / 'old.jpg').write_bytes(b'old')
+        (photos / 'orphan.tmp').write_bytes(b'old')
+        original = self.app.ROOT / '20261227T234251.mp4'
+        original.write_bytes(b'original')
+        calibration = self.app.ROOT / 'metingen.json'
+        calibration.write_text(json.dumps({'1': self.config}))
+        self.save()
+        db.execute('INSERT INTO recognition VALUES (?)', ('old.jpg',))
+        db.execute('INSERT INTO video_source VALUES (?,?,?,?)', ('old', '{}', 1, self.start.isoformat()))
+        db.execute('INSERT INTO video_file VALUES (?,?,?,?,?)', ('old', 1, 1, 1, 'old'))
+        db.commit()
+        self.assertTrue(clear_old_measurements_once(self.app))
+        self.assertEqual(list(photos.iterdir()), [])
+        for table in ('measurement', 'photo', 'recognition', 'video_source', 'video_file', 'video_passage'):
+            self.assertEqual(db.execute('SELECT count(*) FROM ' + table).fetchone()[0], 0)
+        self.assertEqual(original.read_bytes(), b'original')
+        self.assertEqual(json.loads(calibration.read_text()), {'1': self.config})
+        self.save()
+        (photos / 'new.jpg').write_bytes(b'new')
+        self.assertFalse(clear_old_measurements_once(self.app))
+        self.assertTrue((photos / 'new.jpg').exists())
+        self.assertEqual(db.execute('SELECT count(*) FROM measurement').fetchone()[0], 1)
+
+    def test_folder_processing_uses_filename_and_caches_completion(self):
+        path = self.app.ROOT / 'camera_20261227T234251.mp4'
+        path.write_bytes(b'video')
+        self.app.load_json = Mock(return_value={'1': {**self.config, 'meters': 11.6}})
+        def process(path, source, options, remove_source):
+            self.assertEqual(options[2], datetime(2026, 12, 27, 22, 42, 51, tzinfo=timezone.utc))
+            self.assertEqual(options[0]['meters'], 11.6)
+            self.assertFalse(remove_source)
+            self.job.update(state='done')
+        self.job.process = Mock(side_effect=process)
+        self.assertTrue(self.job.import_path(path))
+        self.assertTrue(self.job.import_path(path))
+        self.job.process.assert_called_once()
+        self.assertTrue(path.exists())
+        self.assertEqual(self.app.archive.execute('SELECT count(*) FROM video_file').fetchone()[0], 1)
 
     def test_measurement_photo_and_repeat(self):
         self.save()
