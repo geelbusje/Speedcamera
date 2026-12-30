@@ -1,6 +1,6 @@
 # Verborgen passages naar YouTube
 
-De optionele uploadtaak stuurt nieuwe passages **boven 35 km/u** naar **@HanomagLennard**, in de afspeellijst **Koningstraat**. Video's worden expliciet `unlisted` (verborgen) geüpload. Iedereen met de link kan kijken. Abonnees krijgen geen uploadmelding.
+De optionele uploadtaak stuurt nieuwe passages **vanaf 40 km/u** naar **@HanomagLennard**, in de afspeellijst **Koningstraat**. Video's worden expliciet `unlisted` (verborgen) geüpload. Iedereen met de link kan kijken. Abonnees krijgen geen uploadmelding.
 
 De preview is **dezelfde JPEG-snelheidsfoto uit de galerij**, inclusief de bestaande snelheidsaanduiding. Er wordt geen alternatieve afbeelding gemaakt. De originele JPEG wordt ongewijzigd verstuurd, ook boven 2 MiB (maximaal 50 MiB voor deze videocategorie). YouTube moet aangepaste thumbnails toestaan op het kanaal. De taak wacht tot YouTube de video heeft verwerkt voordat hij de preview instelt.
 
@@ -43,7 +43,7 @@ De service is standaard begrensd op een halve CPU en 384 MiB geheugen. Per keer 
 Controleer in **Beheer → YouTube** of de uploadtaak bereikbaar is. Klik daarna op **Uploads aanzetten**. De taak controleert vóór elke video opnieuw of de OAuth-koppeling bij @HanomagLennard hoort.
 
 - Bij de eerste activering wordt een UTC-starttijd opgeslagen. Alleen opnames met een passage vanaf dat moment komen in aanmerking. Bestaande historische opnames worden niet stilzwijgend geüpload.
-- De taak gebruikt de al opgeslagen snelheid en videotijd. 35 km/u telt niet mee; een opgeslagen waarde groter dan 35 wel. De meetalgoritmen en kalibratie worden niet aangepast.
+- De taak gebruikt de al opgeslagen snelheid en videotijd. Automatisch uploaden gebeurt vanaf 40 km/u, inclusief precies 40. Oude automatische wachtrijtaken onder 40 worden overgeslagen en kunnen nog in het wachtrijaantal staan. Een expliciete handmatige upload blijft ook onder 40 mogelijk. De meetalgoritmen en kalibratie worden niet aangepast.
 - Alleen afgeronde bronvideo's met een opgeslagen voertuigfoto komen in aanmerking. Passages zonder bruikbare foto, inclusief door de voertuigfilter geweigerde foto's, worden overgeslagen.
 - Het fragment bevat de passage tussen A en B, circa drie seconden ervoor en drie seconden erna, begrensd door de bronvideo. Het behoudt de oorspronkelijke resolutie (even pixelafmetingen voor H.264), beeldverhouding en framesnelheid. H.264 met CRF 16 levert hoge beeldkwaliteit zonder audio; YouTube comprimeert de video daarna zelf. De bronvideo wordt niet gewijzigd.
 - Datum en tijd in de titel komen uit de bestaande passagegegevens, gebaseerd op de opnamenaam. Weergave is Nederlandse tijd (`Europe/Amsterdam`), met snelheid en Afferden in/uit.
@@ -74,3 +74,4 @@ python -m unittest -v test_admin test_gallery
 - [Afspeellijst aanmaken](https://developers.google.com/youtube/data/reference/rest/v3/playlists/insert)
 - [Video aan afspeellijst toevoegen](https://developers.google.com/youtube/data/reference/rest/v3/playlistItems/insert)
 - [Eigen preview instellen](https://developers.google.com/youtube/data/reference/rest/v3/thumbnails/set)
+

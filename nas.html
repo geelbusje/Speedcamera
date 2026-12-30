@@ -220,6 +220,7 @@ body{background:radial-gradient(ellipse at 95% 0%,#263d49 0%,transparent 42%),#1
 </dialog>
 <dialog id="gallery-viewer" aria-label="Passagefoto">
 <section><time id="viewer-date"></time><button id="close-viewer" autofocus>Sluiten</button></section>
+<p id="viewer-labels"></p>
 <div id="viewer-nav"><button id="viewer-previous" type="button">← Vorige foto</button><span id="viewer-position"></span><button id="viewer-next" type="button">Volgende foto →</button></div>
 <img id="viewer-photo" alt="Passagefoto met de gemeten snelheid">
 <button id="download-photo">Download JPEG</button>
@@ -228,6 +229,7 @@ body{background:radial-gradient(ellipse at 95% 0%,#263d49 0%,transparent 42%),#1
 <label>Voertuigtype <select id="photo-vehicle"></select></label>
 <label>Kleur <select id="photo-color"></select></label>
 <label><input id="photo-learn" type="checkbox" style="width:auto"> Gebruik deze labels als voorbeeld voor herkenning (nieuwe passagefoto’s)</label>
+<p>Tractor en bestelauto leren van bevestigde voorbeelden. Geef minstens twee duidelijke foto's hetzelfde type en vink hierboven het gebruik als voorbeeld aan. Bij twijfel blijft het type onbekend. Kleur blijft onbekend bij nachtbeelden.</p>
 <button type="submit">Gegevens opslaan</button>
 <button id="remove-photo" type="button">Foto verwijderen</button>
 <p id="photo-feedback" role="status"></p>
@@ -506,6 +508,7 @@ async function galleryCard(name) {
         $('viewer-previous').disabled = position < 0 || (position === 0 && cursors.length <= 1)
         $('viewer-next').disabled = position < 0 || (position >= cards.length - 1 && !beforeNext)
         const {speed, color, vehicle} = card.entry
+        $('viewer-labels').textContent = [vehicle || 'Onbekend', color || 'Onbekend'].join(' · ')
         $('photo-speed').value = speed ?? ''
         $('photo-speed').readOnly = speed !== null
         $('photo-color').value = color
@@ -876,6 +879,7 @@ async function changePhoto(path, data) {
             else {
                 if (data.speed !== null) $('photo-speed').readOnly = true
                 $('photo-feedback').textContent = 'Gegevens opgeslagen.'
+                $('viewer-labels').textContent = [data.vehicle, data.color].join(' · ')
             }
         }
         archiveLoop()
@@ -1156,3 +1160,4 @@ async function videoStatusLoop() {
     }
 }
 </script></body></html>
+

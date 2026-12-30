@@ -46,7 +46,8 @@ PHOTO_PAGE_SIZE = 40
 PHOTO_LOCK = threading.Lock()
 COLORS = ("Onbekend", "Wit", "Zwart", "Grijs", "Zilver", "Rood", "Blauw", "Groen",
           "Geel", "Oranje", "Bruin", "Beige", "Overig")
-VEHICLES = ("Onbekend", "Personenauto", "Bestelauto", "Motorfiets", "Overig")
+VEHICLES = ("Onbekend", "Personenauto", "Bestelauto", "Vrachtwagen", "Bus",
+            "Motorfiets", "Tractor", "Fiets", "Overig")
 CAPTURES = queue.Queue(maxsize=3)
 GITHUB_UPDATE_COMMAND = os.environ.get("GITHUB_UPDATE_COMMAND", "").strip()
 github_update = {"running": False, "started": None, "finished": None, "ok": None, "output": ""}
@@ -598,7 +599,7 @@ class VehicleRecognition:
         ox, oy = offset
         candidates = []
         for _, kind, score, left, top, right, bottom in detections:
-            if int(kind) not in (6, 7, 14) or score < minimum_score:
+            if int(kind) not in (6, 7, 14, 107) or score < minimum_score:
                 continue
             box = (ox + max(0, round(left * width)), oy + max(0, round(top * height)),
                    ox + min(width, round(right * width)), oy + min(height, round(bottom * height)))
@@ -682,7 +683,8 @@ class VehicleRecognition:
         boxes[:, :2] = (boxes[:, :2] + self.night_grid[mask]) * self.night_strides[mask] / scale
         boxes[:, 2:] = np.exp(boxes[:, 2:]) * self.night_strides[mask] / scale
         result = []
-        kinds = {0: 15, 2: 7, 3: 14, 5: 6, 7: 6}
+        # Keep YOLOX trucks separate from buses in the shared SSD-style IDs.
+        kinds = {0: 15, 2: 7, 3: 14, 5: 6, 7: 107}
         for (x, y, w, h), score, kind in zip(boxes, confidence[mask], classes[mask]):
             result.append((0, kinds[kind], float(score), (x - w / 2) / width, (y - h / 2) / height,
                            (x + w / 2) / width, (y + h / 2) / height))
@@ -710,7 +712,7 @@ class VehicleRecognition:
         candidates = []
         for rows, w, h, ox, oy in scans:
             for _, kind, score, left, upper, right, lower in rows:
-                if int(kind) not in (6, 7, 14) or score < confidence:
+                if int(kind) not in (6, 7, 14, 107) or score < confidence:
                     continue
                 box = (ox + max(0, round(left * w)), oy + max(0, round(upper * h)),
                        ox + min(w, round(right * w)), oy + min(h, round(lower * h)))
@@ -793,14 +795,18 @@ def learned_label(vector, samples, feature, column, limit):
     return None
 
 
-def classify_vehicle(kind, palette, shape, light, samples):
+def classify_vehicle(kind, palette, shape, light, samples, *, dark=False):
     dominant = max(range(len(COLORS)), key=palette.__getitem__)
     color = "Onbekend"
-    if light >= 50:
+    # Infrared and enhanced night footage cannot establish paint colour.
+    if not dark and light >= 50:
         color = learned_label(palette, samples, 0, "color", .12) or (
             COLORS[dominant] if palette[dominant] >= .55 else "Onbekend")
+    # The generic car detector also fires on vans and agricultural vehicles.
+    # Only confirmed local examples may refine that broad detection.
     vehicle = "Motorfiets" if kind == 14 else (
-        learned_label(shape, samples, 1, "vehicle", .13) or ("Overig" if kind == 6 else "Onbekend"))
+        learned_label(shape, samples, 1, "vehicle", .13) or
+        {6: "Bus", 107: "Vrachtwagen"}.get(kind, "Onbekend"))
     return color, vehicle
 
 
@@ -851,7 +857,7 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         with PHOTO_LOCK:
             samples = archive.execute("""SELECT features, color, vehicle FROM recognition
                 WHERE color IS NOT NULL OR vehicle IS NOT NULL ORDER BY rowid DESC LIMIT 1000""").fetchall()
-        color, vehicle = classify_vehicle(kind, palette, shape, light, samples)
+        color, vehicle = classify_vehicle(kind, palette, shape, light, samples, dark=dark)
     image = frame.to_image()
     image = ImageOps.autocontrast(image, cutoff=1, preserve_tone=True)
     image = image.filter(ImageFilter.UnsharpMask(radius=1.3, percent=70, threshold=4))
@@ -1553,3 +1559,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

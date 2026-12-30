@@ -54,7 +54,8 @@ class WorkerTests(unittest.TestCase):
             for index, (speed, stamp, status, complete) in enumerate([
                     (35, '120000', 'saved', True), (36, '120001', 'saved', True),
                     (70, '100000', 'saved', True), (60, '120002', 'person', True),
-                    (50, '120003', 'saved', False), (35.1, '120004', 'saved', True)]):
+                    (50, '120003', 'saved', False), (39.9, '120004', 'saved', True),
+                    (40, '120005', 'saved', True), (41, '120006', 'saved', True)]):
                 name = '20261229T' + stamp + '000000Z-12345678.jpg'
                 source = str(index)
                 db.execute('INSERT INTO measurement VALUES (?,?,1,?,?)', (name, speed, 'A-B', status))
@@ -67,8 +68,27 @@ class WorkerTests(unittest.TestCase):
         self.worker.collect('20261229T110000000000Z')
         self.worker.collect('20261229T110000000000Z')
         jobs = self.worker.db.execute('SELECT payload FROM job ORDER BY name').fetchall()
-        self.assertEqual([json.loads(row[0])['speed'] for row in jobs], [36, 35.1])
+        self.assertEqual([json.loads(row[0])['speed'] for row in jobs], [40, 41])
         self.assertEqual(self.worker.database.read_bytes(), before)
+
+    def test_old_automatic_queue_below_40_is_skipped_but_manual_is_allowed(self):
+        self.payload['speed'] = 39
+        self.enqueue()
+        with patch.object(self.worker, 'collect'), patch.object(self.worker, 'process') as process:
+            self.worker.tick()
+            process.assert_not_called()
+            requests = self.worker.root / 'requests'
+            requests.mkdir()
+            (requests / self.name).touch()
+            self.worker.tick()
+            self.assertTrue(process.call_args.kwargs['manual'])
+
+    def test_automatic_queue_includes_exactly_40(self):
+        self.enqueue()
+        with patch.object(self.worker, 'collect'), patch.object(self.worker, 'process') as process:
+            self.worker.tick()
+            process.assert_called_once()
+            self.assertFalse(process.call_args.kwargs['manual'])
 
     def test_default_and_pause_make_no_network_calls(self):
         self.enqueue()
@@ -287,3 +307,4 @@ class ApiTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+

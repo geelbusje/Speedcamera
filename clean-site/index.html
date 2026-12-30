@@ -161,7 +161,7 @@
       <label>Min. snelheid (km/u)<input name="min" type="number" min="0" max="99999" step="any" placeholder="Geen minimum"></label>
       <label>Max. snelheid (km/u)<input name="max" type="number" min="0" max="99999" step="any" placeholder="Geen maximum"></label>
       <label>Rijrichting<select name="direction"><option value="">Alle richtingen</option><option value="A-B">Afferden uit</option><option value="B-A">Afferden in</option><option>Onbekend</option></select></label>
-      <label>Voertuigtype<select name="vehicle"><option value="">Alle typen</option><option>Personenauto</option><option>Bestelauto</option><option>Motorfiets</option><option>Overig</option><option>Onbekend</option></select></label>
+      <label>Voertuigtype<select name="vehicle"><option value="">Alle typen</option><option>Personenauto</option><option>Bestelauto</option><option>Vrachtwagen</option><option>Bus</option><option>Motorfiets</option><option>Tractor</option><option>Fiets</option><option>Overig</option><option>Onbekend</option></select></label>
       <label>Kleur<select name="color"><option value="">Alle kleuren</option><option>Wit</option><option>Zwart</option><option>Grijs</option><option>Zilver</option><option>Rood</option><option>Blauw</option><option>Groen</option><option>Geel</option><option>Oranje</option><option>Bruin</option><option>Beige</option><option>Overig</option><option>Onbekend</option></select></label>
       <label>Sorteren op<select name="sort">
         <option value="newest">Nieuwste eerst</option><option value="oldest">Oudste eerst</option>
@@ -214,14 +214,22 @@
   <dialog id="photo-viewer" aria-label="Passagefoto">
     <div class="pager"><button id="photo-prev">Vorige</button><span id="photo-caption"></span><button id="photo-next">Volgende</button><button id="photo-close">Sluiten</button></div>
     <img id="photo-large" alt="Vergrote passagefoto">
+    <p id="photo-labels"></p>
     <div class="pager"><a id="photo-youtube" hidden target="_blank" rel="noopener noreferrer">Bekijk op YouTube ↗</a></div><!--admin-->
-    <div class="pager"><button id="photo-upload" type="button">Upload naar YouTube</button><span id="photo-upload-status" role="status"></span></div><!--/admin-->
+    <div class="pager"><button id="photo-upload" type="button">Upload naar YouTube</button><span id="photo-upload-status" role="status"></span></div>
+    <form id="photo-label-form">
+      <label>Voertuigtype <select id="label-vehicle"><option>Onbekend</option><option>Personenauto</option><option>Bestelauto</option><option>Vrachtwagen</option><option>Bus</option><option>Motorfiets</option><option>Tractor</option><option>Fiets</option><option>Overig</option></select></label>
+      <label>Kleur <select id="label-color"><option>Onbekend</option><option>Wit</option><option>Zwart</option><option>Grijs</option><option>Zilver</option><option>Rood</option><option>Blauw</option><option>Groen</option><option>Geel</option><option>Oranje</option><option>Bruin</option><option>Beige</option><option>Overig</option></select></label>
+      <label><input id="label-learn" type="checkbox"> Gebruik als voorbeeld voor herkenning</label>
+      <p>Tractor en bestelauto leren van bevestigde voorbeelden. Gebruik minstens twee duidelijke foto's met hetzelfde type. Herkenning blijft onzeker; bij nachtbeelden blijft de kleur onbekend.</p>
+      <button type="submit">Labels opslaan</button><p id="label-status" role="status"></p>
+    </form><!--/admin-->
   </dialog>
   <!--admin--><section id="setup"><div class="eyebrow">02 / Kalibratie</div><h2>Meetpunten A en B</h2><div class="distance">11,6 <small>METER / A–B</small></div><p>Klik op de twee punten waar voertuigen passeren. De werkelijke afstand is 11,6 meter.</p>
     <canvas id="preview" width="800" height="600" aria-label="Camerabeeld met meetpunten"></canvas>
     <p id="calibration-status"></p><button id="save-points" type="button" disabled>Meetpunten opslaan</button></section>
   <section id="youtube" style="grid-column:1/-1"><div class="eyebrow">03 / YouTube</div><h2>Koningstraat</h2>
-    <p>Passages boven <strong>35 km/u</strong> naar <strong>@HanomagLennard</strong>, als verborgen video. De preview is dezelfde snelheidsfoto als in de galerij. Iedereen met de link kan kijken.</p>
+    <p>Passages vanaf <strong>40 km/u</strong> naar <strong>@HanomagLennard</strong>, als verborgen video. De preview is dezelfde snelheidsfoto als in de galerij. Iedereen met de link kan kijken.</p>
     <p>Na activeren worden nieuwe passages geüpload. De bestaande opnames worden niet automatisch toegevoegd.</p>
     <p id="youtube-status" role="status" aria-live="polite">YouTube-status laden.</p>
     <label>Koppelbestand kiezen <input id="youtube-token" type="file" accept=".json,application/json"></label>
@@ -232,5 +240,6 @@
   </section>
   <footer id="system"><div><div class="eyebrow">04 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer><!--/admin-->
 </main><script src="/app.js?v=access1" defer></script></body></html>
+
 
 

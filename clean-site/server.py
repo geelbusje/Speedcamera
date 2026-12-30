@@ -37,6 +37,8 @@ API = "https://api.github.com/repos/geelbusje/Speedcamera/commits/main"
 RAW = "https://raw.githubusercontent.com/geelbusje/Speedcamera/"
 UPDATE_LOCK = threading.Lock()
 MAX_FILE = 1024 * 1024
+VEHICLES = ("Onbekend", "Personenauto", "Bestelauto", "Vrachtwagen", "Bus", "Motorfiets", "Tractor", "Fiets", "Overig")
+COLORS = ("Onbekend", "Wit", "Zwart", "Grijs", "Zilver", "Rood", "Blauw", "Groen", "Geel", "Oranje", "Bruin", "Beige", "Overig")
 
 
 VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".ts", ".m4v"}
@@ -518,7 +520,7 @@ def youtube_status():
               for row in status.get("recent", [])[:10]
               if re.fullmatch(r"[A-Za-z0-9_-]{11}", row.get("video", ""))]
     running = time.time() - status.get("updated", 0) < 120
-    return {"channel": "@HanomagLennard", "playlist": "Koningstraat", "threshold": 35,
+    return {"channel": "@HanomagLennard", "playlist": "Koningstraat", "threshold": 40,
             "privacy": "unlisted", "enabled": settings.get("enabled") is True,
             "linked": (root / "token.json").is_file(), "worker": running,
             "message": status.get("message", "Uploadtaak nog niet gestart.") if running else "Uploadtaak nog niet gestart of niet bereikbaar.",
@@ -809,6 +811,33 @@ class Handler(BaseHTTPRequestHandler):
             with AUTH_LOCK:
                 SESSIONS.pop(self.session_token(), None)
             return self.reply(200, {"ok": True}, self.session_cookie(""))
+        if self.path == "/admin/photo-labels":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 2048 or self.headers.get_content_type() != "application/json":
+                    raise ValueError()
+                body = json.loads(self.rfile.read(size))
+                name, vehicle, color = body["name"], body["vehicle"], body["color"]
+                learn = body.get("learn", False)
+                if (not isinstance(name, str) or not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", name)
+                        or vehicle not in VEHICLES or color not in COLORS or type(learn) is not bool):
+                    raise ValueError()
+                database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
+                with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=rw", uri=True, timeout=5)) as db, db:
+                    if not db.execute("UPDATE photo SET vehicle=?, color=? WHERE name=?", (vehicle, color, name)).rowcount:
+                        return self.reply(404, {"message": "Foto ontbreekt."})
+                    trained = False
+                    if learn:
+                        if not db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recognition'").fetchone():
+                            raise ValueError()
+                        trained = bool(db.execute("UPDATE recognition SET vehicle=?, color=? WHERE name=?",
+                            (None if vehicle == "Onbekend" else vehicle,
+                             None if color == "Onbekend" else color, name)).rowcount)
+                        if not trained:
+                            raise ValueError()
+                return self.reply(200, {"message": "Labels opgeslagen." + (" Voorbeeld voor nieuwe foto's opgeslagen." if trained else ""), "learned": trained})
+            except (ValueError, KeyError, TypeError, sqlite3.Error):
+                return self.reply(400, {"message": "Opslaan mislukt. Controleer de labels; leren vereist een foto met opgeslagen herkenningskenmerken."})
         if self.path == "/admin/youtube-passage":
             try:
                 size = int(self.headers.get("Content-Length", "0"))
@@ -914,5 +943,6 @@ if __name__ == "__main__":
     else:
         threading.Thread(target=video_queue_loop, daemon=True).start()
         ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
+
 
 

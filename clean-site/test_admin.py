@@ -96,6 +96,37 @@ class TestAdmin(TestCase):
         self.assertEqual(code, 200)
         self.assertIn(b'id="video-queue-count"', body)
 
+    def test_vehicle_labels_require_admin_and_train_only_when_requested(self):
+        payload = {'name': self.name, 'vehicle': 'Tractor', 'color': 'Groen', 'learn': True}
+        self.assertEqual(self.request('/admin/photo-labels', 'POST', payload)[0], 401)
+        cookie = self.login()
+        self.assertEqual(self.request('/admin/photo-labels', 'POST', payload, cookie, 'https://other.invalid')[0], 403)
+        with closing(sqlite3.connect(self.db)) as db, db:
+            previous = db.execute('SELECT vehicle,color FROM photo WHERE name=?', (self.name,)).fetchone()
+            db.execute('CREATE TABLE IF NOT EXISTS recognition(name TEXT PRIMARY KEY, features TEXT, color TEXT, vehicle TEXT)')
+            db.execute('DELETE FROM recognition WHERE name=?', (self.name,))
+        try:
+            self.assertEqual(self.request('/admin/photo-labels', 'POST', payload, cookie)[0], 400)
+            with closing(sqlite3.connect(self.db)) as db:
+                self.assertEqual(db.execute('SELECT vehicle,color FROM photo WHERE name=?', (self.name,)).fetchone(), previous)
+            self.assertEqual(self.request('/admin/photo-labels', 'POST', dict(payload, vehicle='Invalid'), cookie)[0], 400)
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute('INSERT INTO recognition VALUES (?, ?, NULL, NULL)', (self.name, '[[1],[0.2]]'))
+            self.assertEqual(self.request('/admin/photo-labels', 'POST', dict(payload, learn=False), cookie)[0], 200)
+            with closing(sqlite3.connect(self.db)) as db:
+                self.assertEqual(db.execute('SELECT vehicle,color FROM recognition WHERE name=?', (self.name,)).fetchone(), (None, None))
+            code, _, body = self.request('/admin/photo-labels', 'POST', payload, cookie)
+            self.assertEqual(code, 200)
+            self.assertTrue(json.loads(body)['learned'])
+            with closing(sqlite3.connect(self.db)) as db:
+                self.assertEqual(db.execute('SELECT vehicle,color FROM photo WHERE name=?', (self.name,)).fetchone(), ('Tractor', 'Groen'))
+                self.assertEqual(db.execute('SELECT vehicle,color FROM recognition WHERE name=?', (self.name,)).fetchone(), ('Tractor', 'Groen'))
+            self.assertEqual(self.request('/admin/photo-labels', 'POST', dict(payload, name='20261229T100000000000Z-99999999.jpg'), cookie)[0], 404)
+        finally:
+            with closing(sqlite3.connect(self.db)) as db, db:
+                db.execute('UPDATE photo SET vehicle=?,color=? WHERE name=?', (*previous, self.name))
+                db.execute('DELETE FROM recognition WHERE name=?', (self.name,))
+
     def test_console_setup_is_local_and_repeatable(self):
         with mock.patch.object(server.sys.stdin, 'isatty', return_value=True), \
                 mock.patch.object(server.getpass, 'getpass', side_effect=[self.password, self.password]), \
@@ -221,4 +252,5 @@ class TestAdmin(TestCase):
                 self.assertEqual(writer.execute('SELECT count(*) FROM measurement').fetchone()[0], 3)
             finally:
                 writer.rollback()
+
 

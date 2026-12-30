@@ -25,6 +25,7 @@ UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/'
 PHOTO_NAME = re.compile(r'\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg')
 THUMBNAIL_MAX_BYTES = 50 * 1024 * 1024  # YouTube thumbnails.set, non-Movies category.
 VIDEO_QUALITY = {'preset': 'veryfast', 'crf': '16'}
+AUTO_UPLOAD_MIN_SPEED = 40
 
 
 def read_json(path, default=None):
@@ -134,7 +135,7 @@ class YouTube:
             return found[0]['id']
         # Re-list after an uncertain POST on the next attempt; never cache a failed creation.
         return self.api('playlists', {'part': 'snippet,status'}, {
-            'snippet': {'title': PLAYLIST, 'description': 'Speedcamera · passages boven 35 km/u'},
+            'snippet': {'title': PLAYLIST, 'description': 'Speedcamera · passages vanaf 40 km/u'},
             'status': {'privacyStatus': 'unlisted'},
         })['id']
 
@@ -324,9 +325,9 @@ class Worker:
                 JOIN measurements.measurement m ON m.name=v.name
                 JOIN measurements.video_source s ON s.source=v.source
                 JOIN measurements.video_file f ON f.source=v.source AND f.channel=m.channel
-                WHERE m.name>=? AND m.speed>35 AND m.photo_status LIKE 'saved%'
+                WHERE m.name>=? AND m.speed>=? AND m.photo_status LIKE 'saved%'
                   AND NOT EXISTS (SELECT 1 FROM job j WHERE j.name=m.name)
-                GROUP BY m.name ORDER BY m.name LIMIT 100''', (since,)).fetchall()
+                GROUP BY m.name ORDER BY m.name LIMIT 100''', (since, AUTO_UPLOAD_MIN_SPEED)).fetchall()
             with self.db:
                 for row in rows:
                     if PHOTO_NAME.fullmatch(row['name']):
@@ -446,8 +447,10 @@ class Worker:
         row = next((r for r in rows if PHOTO_NAME.fullmatch(r['name']) and
                     (self.root / 'requests' / r['name']).is_file()), None)
         manual = row is not None
-        if row is None and enabled and rows:
-            row = rows[0]
+        if row is None and enabled:
+            # Apply the current limit to jobs queued under the previous policy too.
+            row = next((r for r in rows if
+                        json.loads(r['payload']).get('speed', 0) >= AUTO_UPLOAD_MIN_SPEED), None)
         if row is None:
             self.status('waiting' if enabled else 'paused',
                         'Gereed; wacht op passages.' if enabled else 'Automatische uploads staan uit.')
@@ -494,3 +497,4 @@ def main():
 
 if __name__ == '__main__':
     main()
+

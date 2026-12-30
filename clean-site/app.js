@@ -416,6 +416,13 @@ function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
   byId('photo-large').src = item.photo;
+  byId('photo-labels').textContent = [item.vehicle || 'Onbekend', item.color || 'Onbekend'].join(' · ');
+  if (adminMode) {
+    byId('label-vehicle').value = item.vehicle || 'Onbekend';
+    byId('label-color').value = item.color || 'Onbekend';
+    byId('label-learn').checked = false;
+    byId('label-status').textContent = '';
+  }
   const link = byId('photo-youtube');
   link.hidden = !item.youtube;
   if (item.youtube) link.href = item.youtube;
@@ -431,6 +438,27 @@ function showPhoto() {
   byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
 }
 if (adminMode) {
+  byId('photo-label-form').onsubmit = async event => {
+    event.preventDefault();
+    const item = galleryItems[photoIndex];
+    if (!item) return;
+    const vehicle = byId('label-vehicle').value, color = byId('label-color').value;
+    const button = event.currentTarget.querySelector('button');
+    button.disabled = true;
+    try {
+      const response = await adminRequest('photo-labels', {method:'POST', headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({name:item.name, vehicle, color, learn:byId('label-learn').checked})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message);
+      item.vehicle = vehicle; item.color = color;
+      if (galleryItems[photoIndex]?.name === item.name) {
+        showPhoto();
+        byId('label-status').textContent = data.message;
+      }
+    } catch (error) {
+      if (galleryItems[photoIndex]?.name === item.name) byId('label-status').textContent = error.message;
+    } finally { button.disabled = false; }
+  };
   byId('photo-upload').onclick = async () => {
     const item = galleryItems[photoIndex];
     if (!item || !confirm('Deze passage als verborgen video naar YouTube uploaden? Iedereen met de link kan kijken.')) return;
@@ -799,5 +827,6 @@ statisticsForm.addEventListener('reset', () => {
 });
 loadGallery(); loadStatistics(); loadTimeline();
 setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); loadTimeline(true); }, 30000);
+
 
 
