@@ -151,13 +151,54 @@ class WorkerTests(unittest.TestCase):
             self.assertGreater(stamps[-1], 6.9)
             self.assertLess(stamps[-1], 7.1)
             self.assertTrue(all(b > a for a, b in zip(stamps, stamps[1:])))
-            self.assertLessEqual(frames[0].width, 800)
+            self.assertEqual((frames[0].width, frames[0].height), (320, 180))
             self.assertEqual(len(clip.streams.audio), 0)
         self.assertEqual(path.read_bytes(), original)
         with self.assertRaises(yt.UploadError):
             yt.make_clip({**job, 'size': 0}, output, self.source)
         with self.assertRaises(yt.UploadError):
             yt.make_clip(job, output, self.data / 'elsewhere')
+
+
+    def test_hd_clip_preserves_source_resolution_and_frame_rate(self):
+        import av
+        from PIL import Image
+        path = self.source / 'recording.mp4'
+        with av.open(str(path), 'w') as video:
+            stream = video.add_stream('libx264', rate=30)
+            stream.width, stream.height, stream.pix_fmt = 1280, 720, 'yuv420p'
+            stream.options = {'preset': 'ultrafast'}
+            image = Image.new('RGB', (1280, 720), (90, 150, 210))
+            for index in range(24):
+                frame = av.VideoFrame.from_image(image)
+                frame.pts = index
+                frame.time_base = Fraction(1, 30)
+                for packet in stream.encode(frame):
+                    video.mux(packet)
+            for packet in stream.encode():
+                video.mux(packet)
+        stat = path.stat()
+        job = {**self.payload, 'path': str(path), 'offset_us': 500000,
+               'size': stat.st_size, 'mtime_ns': stat.st_mtime_ns}
+        output = self.data / 'hd.mp4'
+        yt.make_clip(job, output, self.source)
+        with av.open(str(output)) as clip:
+            stream = clip.streams.video[0]
+            self.assertEqual((stream.width, stream.height), (1280, 720))
+            self.assertEqual(stream.average_rate, 30)
+            self.assertEqual(sum(1 for _ in clip.decode(video=0)), 24)
+
+    def test_photo_clip_preserves_original_resolution(self):
+        import av
+        from PIL import Image
+        photo = self.data / 'speed.jpg'
+        Image.new('RGB', (1280, 960), (100, 120, 130)).save(photo)
+        output = self.data / 'photo.mp4'
+        yt.make_photo_clip(photo, output)
+        with av.open(str(output)) as clip:
+            stream = clip.streams.video[0]
+            self.assertEqual((stream.width, stream.height), (1280, 960))
+            self.assertEqual(sum(1 for _ in clip.decode(video=0)), 50)
 
 
 class ApiTests(unittest.TestCase):
@@ -227,6 +268,17 @@ class ApiTests(unittest.TestCase):
             with self.assertRaises(yt.UploadError):
                 self.api.thumbnail('abcdefghijk', path)
         self.api.request.assert_called_once()
+
+    def test_thumbnail_above_two_mib_is_not_resized_or_recompressed(self):
+        self.api.auth = Mock(return_value={})
+        self.api.api = Mock(return_value={'items': [{'processingDetails': {'processingStatus': 'succeeded'}, 'status': {'privacyStatus': 'unlisted'}}]})
+        self.api.request = Mock(return_value={})
+        with tempfile.TemporaryDirectory() as folder:
+            photo = Path(folder) / 'speed.jpg'
+            data = b'original image bytes' + b'x' * (2 * 1024 * 1024)
+            photo.write_bytes(data)
+            self.api.thumbnail('abcdefghijk', photo)
+            self.assertEqual(self.api.request.call_args.args[2], data)
 
     def test_credentials_cannot_follow_untrusted_upload_url(self):
         with self.assertRaises(yt.UploadError):
