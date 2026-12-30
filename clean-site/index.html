@@ -98,6 +98,8 @@
 .speed-profile-plot path{stroke:var(--profile-color)}
 .measurement-over-limit{color:var(--accent-text)}
 .header-top{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.video-queue{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap;width:fit-content;margin:12px 0 0;padding:10px 14px;background:var(--panel);border:1px solid var(--panel-line);border-left:3px solid var(--red);border-radius:8px;color:var(--text);font-size:.95rem}
+.video-queue strong{color:var(--accent-text);font-size:1.35rem;font-variant-numeric:tabular-nums;line-height:1.2}
 .theme-switch{display:inline-flex;align-items:center;gap:3px;border:1px solid var(--line);border-radius:8px;background:var(--surface);padding:3px}
 .theme-switch button{font-size:.8rem;line-height:1.25;color:var(--muted);background:transparent;padding:9px 13px;border:1px solid transparent;border-radius:5px}
 .theme-switch button:hover{color:var(--text);background:var(--panel-alt)}
@@ -134,7 +136,7 @@
 </head>
 <body><main>
   <header><div class="header-top"><div class="tag">Street intelligence / 01</div>
-    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a id="admin-link" href="/admin/">Beheer</a><!--admin--><a href="#setup">Kalibreren</a><a href="#system">Systeem</a><a href="#youtube">YouTube</a><button type="button" id="logout">Uitloggen</button><span id="logout-message" role="status"></span><!--/admin--></nav></header>
+    <div class="theme-switch" role="group" aria-label="Kleurthema"><button type="button" id="theme-light" aria-pressed="false">Licht</button><button type="button" id="theme-dark" aria-pressed="true">Donker</button></div></div><h1>Speed<span>camera</span></h1><p>Verkeersobservatie · Videometingen van de straat</p><div class="video-queue" role="status"><span>Video’s nog te verwerken:</span> <strong id="video-queue-count">—</strong><small id="video-queue-note">Teller laden…</small></div><nav aria-label="Navigatie"><a href="#traffic">Galerij</a><a href="#analysis">Statistieken</a><a id="admin-link" href="/admin/">Beheer</a><!--admin--><a href="#setup">Kalibreren</a><a href="#system">Systeem</a><a href="#youtube">YouTube</a><button type="button" id="logout">Uitloggen</button><span id="logout-message" role="status"></span><!--/admin--></nav></header>
   <dialog id="login-dialog" aria-labelledby="login-title">
     <form id="login-form" action="/admin/login" method="post">
       <h2 id="login-title">Inloggen bij Beheer</h2>

@@ -84,6 +84,18 @@ class TestAdmin(TestCase):
         self.assertIn('SameSite=Strict', cookie)
         return cookie.split(';')[0]
 
+    def test_public_video_queue_contains_only_cached_aggregate(self):
+        with mock.patch.object(server, 'video_queue', {'pending': 17, 'updated': time.time()}), \
+             mock.patch.object(server, 'count_pending_videos', side_effect=AssertionError('HTTP must not scan')):
+            code, headers, body = self.request('/video-queue')
+            self.assertEqual(code, 200)
+            self.assertEqual(headers['Cache-Control'], 'no-store')
+            self.assertEqual(json.loads(body)['pending'], 17)
+            self.assertEqual(set(json.loads(body)), {'pending', 'updated'})
+        code, _, body = self.request('/')
+        self.assertEqual(code, 200)
+        self.assertIn(b'id="video-queue-count"', body)
+
     def test_console_setup_is_local_and_repeatable(self):
         with mock.patch.object(server.sys.stdin, 'isatty', return_value=True), \
                 mock.patch.object(server.getpass, 'getpass', side_effect=[self.password, self.password]), \

@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 import json
 import os
 import sqlite3
+import stat
 import shutil
 import re
 import sys
@@ -36,6 +37,89 @@ API = "https://api.github.com/repos/geelbusje/Speedcamera/commits/main"
 RAW = "https://raw.githubusercontent.com/geelbusje/Speedcamera/"
 UPDATE_LOCK = threading.Lock()
 MAX_FILE = 1024 * 1024
+
+
+VIDEO_EXTENSIONS = {".mp4", ".mkv", ".avi", ".mov", ".ts", ".m4v"}
+VIDEO_TIME = re.compile(r"(?<!\d)(\d{8})[T_ -]?(\d{6})(Z)?(?!\d)", re.I)
+VIDEO_QUEUE_INTERVAL = 60
+VIDEO_QUEUE_LOCK = threading.Lock()
+video_queue = {"pending": None, "updated": None}
+
+
+def count_pending_videos(folder, database, channel=1):
+    """Count eligible not-yet-completed recordings without opening video contents.
+
+    The scanner records video_file only after a successful import. Check the
+    same resolved path, channel, size and mtime against the completed source.
+    Do not count invalid filenames or empty files the scanner would ignore.
+    """
+    folder = folder.resolve(strict=True)
+
+    def scan_error(error):
+        raise error
+
+    pending = 0
+    with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+        # Validate the schema even when the folder is empty.
+        db.execute("SELECT f.path FROM video_file f JOIN video_source s ON s.source=f.source LIMIT 0")
+        for directory, _, filenames in os.walk(folder, onerror=scan_error):
+            for filename in filenames:
+                path = Path(directory) / filename
+                if path.suffix.lower() not in VIDEO_EXTENSIONS:
+                    continue
+                try:
+                    info = path.lstat()
+                    if stat.S_ISLNK(info.st_mode):
+                        path_key = path.resolve(strict=True)
+                        info = path_key.stat()
+                    else:
+                        path_key = path
+                    if not stat.S_ISREG(info.st_mode) or info.st_size <= 0:
+                        continue
+                    key = str(path_key)
+                except FileNotFoundError:
+                    # An FTP arrival may disappear while scanning.
+                    continue
+                known = db.execute("""SELECT 1 FROM video_file f JOIN video_source s ON s.source=f.source
+                    WHERE f.path=? AND f.channel=? AND f.size=? AND f.mtime_ns=?""",
+                    (key, channel, info.st_size, info.st_mtime_ns)).fetchone()
+                if known:
+                    continue
+                match = VIDEO_TIME.search(path.stem)
+                if not match:
+                    continue
+                try:
+                    datetime.strptime(match[1] + match[2], "%Y%m%d%H%M%S")
+                except ValueError:
+                    continue
+                pending += 1
+    return pending
+
+
+def refresh_video_queue():
+    try:
+        pending = count_pending_videos(
+            Path(os.environ.get("VIDEO_FOLDER", "/video-source")),
+            Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite")),
+            int(os.environ.get("VIDEO_CHANNEL", "1")))
+    except (OSError, sqlite3.Error, ValueError, RuntimeError):
+        pending = None
+    with VIDEO_QUEUE_LOCK:
+        video_queue.update(pending=pending, updated=time.time())
+
+
+def video_queue_loop():
+    while True:
+        refresh_video_queue()
+        time.sleep(VIDEO_QUEUE_INTERVAL)
+
+
+def video_queue_status():
+    with VIDEO_QUEUE_LOCK:
+        result = dict(video_queue)
+    if result["updated"] is not None and time.time() - result["updated"] > 3 * VIDEO_QUEUE_INTERVAL:
+        result["pending"] = None
+    return result
 
 
 GALLERY_PAGE_SIZE = 40
@@ -622,6 +706,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.asset("index.html", "text/html; charset=utf-8", public_page=True)
         if route.path == "/app.js":
             return self.asset("app.js", "text/javascript; charset=utf-8")
+        if route.path == "/video-queue":
+            return self.reply(200, video_queue_status())
         if route.path.startswith("/admin/"):
             if not self.is_admin():
                 if route.path == "/admin/":
@@ -826,6 +912,7 @@ if __name__ == "__main__":
     if sys.argv[1:] == ["--set-password"]:
         configure_admin()
     else:
+        threading.Thread(target=video_queue_loop, daemon=True).start()
         ThreadingHTTPServer(("0.0.0.0", 8765), Handler).serve_forever()
 
 

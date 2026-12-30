@@ -18,6 +18,37 @@ for (const [name, button] of Object.entries(themeButtons)) {
   button.addEventListener('click', () => setTheme(name, true));
 }
 
+let videoQueueBusy = false;
+async function loadVideoQueue() {
+  if (videoQueueBusy) return;
+  videoQueueBusy = true;
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  const count = document.getElementById('video-queue-count');
+  const note = document.getElementById('video-queue-note');
+  try {
+    const response = await fetch('/video-queue', {cache:'no-store', signal:controller.signal});
+    if (!response.ok) throw new Error('Teller niet bereikbaar');
+    const data = await response.json();
+    if (Number.isSafeInteger(data.pending) && data.pending >= 0) {
+      count.textContent = data.pending.toLocaleString('nl-NL');
+      note.textContent = data.pending === 0 ? 'Wachtrij leeg' : '';
+    } else {
+      count.textContent = '—';
+      note.textContent = data.updated === null ? 'Teller laden…' : 'Tijdelijk niet beschikbaar';
+    }
+  } catch {
+    count.textContent = '—';
+    note.textContent = 'Tijdelijk niet beschikbaar';
+  } finally {
+    clearTimeout(timeout);
+    videoQueueBusy = false;
+  }
+}
+loadVideoQueue();
+setInterval(() => { if (!document.hidden) loadVideoQueue(); }, 15000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) loadVideoQueue(); });
+
 const adminMode = Boolean(document.getElementById('logout'));
 const loginDialog = document.getElementById('login-dialog');
 const loginForm = document.getElementById('login-form');
