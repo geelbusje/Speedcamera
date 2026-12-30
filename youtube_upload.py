@@ -1,6 +1,5 @@
 """Optional, isolated YouTube worker. The measurement database is always read-only."""
 import hashlib
-import io
 import json
 import math
 import os
@@ -24,6 +23,8 @@ SCOPES = ['https://www.googleapis.com/auth/youtube.force-ssl',
 API = 'https://www.googleapis.com/youtube/v3/'
 UPLOAD = 'https://www.googleapis.com/upload/youtube/v3/'
 PHOTO_NAME = re.compile(r'\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg')
+THUMBNAIL_MAX_BYTES = 50 * 1024 * 1024  # YouTube thumbnails.set, non-Movies category.
+VIDEO_QUALITY = {'preset': 'veryfast', 'crf': '16'}
 
 
 def read_json(path, default=None):
@@ -151,16 +152,13 @@ class YouTube:
             raise UploadError('YouTube verwerkt de video nog; de snelheidsfoto volgt automatisch.')
         if items[0].get('status', {}).get('privacyStatus') not in ('unlisted', 'private'):
             raise UploadError('De YouTube-video staat niet meer op verborgen of privé.')
+        # Use the exact annotated gallery JPEG, not a frame or resized substitute.
+        # Reject exceptional oversized images rather than silently changing the preview.
+        if Path(photo).stat().st_size > THUMBNAIL_MAX_BYTES:
+            raise UploadError('Snelheidsfoto is te groot voor de YouTube-preview.')
         with Path(photo).open('rb') as file:
-            data = file.read(2 * 1024 * 1024 + 1)
-        if len(data) > 2 * 1024 * 1024:
-            from PIL import Image
-            with Image.open(photo) as image:
-                image.thumbnail((1280, 1280))
-                buffer = io.BytesIO()
-                image.convert('RGB').save(buffer, format='JPEG', quality=85)
-                data = buffer.getvalue()
-        if len(data) > 2 * 1024 * 1024:
+            data = file.read(THUMBNAIL_MAX_BYTES + 1)
+        if len(data) > THUMBNAIL_MAX_BYTES:
             raise UploadError('Snelheidsfoto is te groot voor de YouTube-preview.')
         self.request(UPLOAD + 'thumbnails/set?' + urlencode({'videoId': video}), 'POST', data,
                      {**self.auth(), 'Content-Type': 'image/jpeg'})
@@ -216,13 +214,15 @@ def make_photo_clip(photo, output):
     from PIL import Image
     with Image.open(photo) as image:
         image = image.convert('RGB')
-        image.thumbnail((800, 600))
-        image = image.resize((max(2, image.width // 2 * 2), max(2, image.height // 2 * 2)))
+        even_size = (max(2, image.width // 2 * 2), max(2, image.height // 2 * 2))
+        if image.size != even_size:
+            image = image.resize(even_size)
     with av.open(str(output), 'w', format='mp4') as target:
         encoded = target.add_stream('libx264', rate=10)
         encoded.width, encoded.height = image.size
         encoded.pix_fmt = 'yuv420p'
         encoded.codec_context.thread_count = 1
+        encoded.options = VIDEO_QUALITY.copy()
         for index in range(50):
             frame = av.VideoFrame.from_image(image)
             frame.pts = index
@@ -234,7 +234,7 @@ def make_photo_clip(photo, output):
 
 
 def make_clip(job, output, source_root):
-    """Seek and encode one short video with one codec thread and bounded dimensions."""
+    """Seek and encode a short video at original resolution and frame rate."""
     import av
     path = Path(job['path']).resolve()
     if not path.is_relative_to(Path(source_root).resolve()):
@@ -257,14 +257,14 @@ def make_clip(job, output, source_root):
         source.seek(int((origin + begin) / stream.time_base), stream=stream, backward=True)
         with av.open(str(output), 'w', format='mp4') as target:
             rate = stream.average_rate or Fraction(25)
-            encoded = target.add_stream('libx264', rate=min(rate, Fraction(60)))
-            scale = min(1, 800 / stream.codec_context.width, 600 / stream.codec_context.height)
-            encoded.width = max(2, int(stream.codec_context.width * scale) // 2 * 2)
-            encoded.height = max(2, int(stream.codec_context.height * scale) // 2 * 2)
+            encoded = target.add_stream('libx264', rate=rate)
+            # H.264/yuv420p requires even dimensions; normal camera resolutions are already even.
+            encoded.width = max(2, stream.codec_context.width // 2 * 2)
+            encoded.height = max(2, stream.codec_context.height // 2 * 2)
             encoded.pix_fmt = 'yuv420p'
             encoded.codec_context.thread_count = 1
             encoded.codec_context.time_base = Fraction(1, 90000)
-            encoded.options = {'preset': 'ultrafast', 'crf': '25'}
+            encoded.options = VIDEO_QUALITY.copy()
             first_stamp = None
             for frame in source.decode(stream):
                 stamp = float(frame.pts * frame.time_base)
