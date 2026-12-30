@@ -211,6 +211,28 @@ class YouTube:
         return result['id']
 
 
+def make_photo_clip(photo, output):
+    import av
+    from PIL import Image
+    with Image.open(photo) as image:
+        image = image.convert('RGB')
+        image.thumbnail((800, 600))
+        image = image.resize((max(2, image.width // 2 * 2), max(2, image.height // 2 * 2)))
+    with av.open(str(output), 'w', format='mp4') as target:
+        encoded = target.add_stream('libx264', rate=10)
+        encoded.width, encoded.height = image.size
+        encoded.pix_fmt = 'yuv420p'
+        encoded.codec_context.thread_count = 1
+        for index in range(50):
+            frame = av.VideoFrame.from_image(image)
+            frame.pts = index
+            frame.time_base = Fraction(1, 10)
+            for packet in encoded.encode(frame):
+                target.mux(packet)
+        for packet in encoded.encode():
+            target.mux(packet)
+
+
 def make_clip(job, output, source_root):
     """Seek and encode one short video with one codec thread and bounded dimensions."""
     import av
@@ -313,6 +335,39 @@ class Worker:
         finally:
             self.db.execute('DETACH DATABASE measurements')
 
+    def collect_manual(self):
+        requests = self.root / 'requests'
+        if not requests.is_dir() or not self.database.is_file():
+            return
+        names = [p.name for p in requests.iterdir() if PHOTO_NAME.fullmatch(p.name) and p.is_file()]
+        if not names:
+            return
+        with closing(sqlite3.connect(self.database.resolve().as_uri() + '?mode=ro', uri=True)) as db:
+            db.row_factory = sqlite3.Row
+            for name in names:
+                row = db.execute("""SELECT m.name, m.speed, m.direction, v.offset_us, s.config,
+                            f.path, f.size, f.mtime_ns
+                    FROM video_passage v JOIN measurement m ON m.name=v.name
+                    JOIN video_source s ON s.source=v.source
+                    JOIN video_file f ON f.source=v.source AND f.channel=m.channel
+                    WHERE m.name=? AND m.photo_status LIKE 'saved%' ORDER BY f.path LIMIT 1""", (name,)).fetchone()
+                if row:
+                    payload = dict(row)
+                    if not Path(payload["path"]).is_file():
+                        payload.pop("path")
+                else:
+                    photo = db.execute("""SELECT p.name, coalesce(m.speed,p.speed) AS speed, m.direction
+                        FROM photo p LEFT JOIN measurement m ON m.name=p.name WHERE p.name=?""", (name,)).fetchone()
+                    if not photo or photo['speed'] is None:
+                        continue
+                    payload = dict(photo)
+                with self.db:
+                    self.db.execute('INSERT OR IGNORE INTO job(name,payload) VALUES (?,?)',
+                                    (name, json.dumps(payload)))
+                    done = self.db.execute('SELECT done FROM job WHERE name=?', (name,)).fetchone()[0]
+                if done:
+                    (requests / name).unlink(missing_ok=True)
+
     def update(self, name, **values):
         allowed = {'session', 'video', 'playlist', 'thumbnail', 'done', 'attempts', 'next_try', 'error'}
         if not values.keys() <= allowed:
@@ -321,7 +376,8 @@ class Worker:
             self.db.execute('UPDATE job SET ' + ','.join(key + '=?' for key in values) + ' WHERE name=?',
                             (*values.values(), name))
 
-    def process(self, row):
+    def process(self, row, manual=False):
+        active = lambda: self.active() or manual
         job = json.loads(row['payload'])
         name = row['name']
         clip = self.root / (hashlib.sha256(name.encode()).hexdigest() + '.mp4')
@@ -332,14 +388,17 @@ class Worker:
         channel = self.api.verify_channel()
         playlist = self.api.playlist(channel)
         video = row['video']
-        if not self.active():
+        if not active():
             return
         if not video:
             session = row['session']
             if not session:
                 clip.unlink(missing_ok=True)
-                make_clip(job, clip, self.source_root)
-                if not self.active():
+                if job.get("path"):
+                    make_clip(job, clip, self.source_root)
+                else:
+                    make_photo_clip(photo, clip)
+                if not active():
                     clip.unlink(missing_ok=True)
                     return
                 session = self.api.begin(job, clip.stat().st_size)
@@ -347,16 +406,16 @@ class Worker:
             elif not clip.is_file():
                 # Never regenerate different bytes for an existing resumable session.
                 raise UploadError('Uploadfragment ontbreekt; controle nodig om dubbele uploads te voorkomen.')
-            video = self.api.resume(session, clip, self.active)
+            video = self.api.resume(session, clip, active)
             # Commit the ID BEFORE playlist/thumbnail calls. Failures never upload it again.
             self.update(name, video=video, session=None)
             clip.unlink(missing_ok=True)
-        if not self.active():
+        if not active():
             return
         if row['playlist'] != playlist:
             self.api.add_to_playlist(playlist, video)
             self.update(name, playlist=playlist)
-        if not self.active():
+        if not active():
             return
         if not row['thumbnail']:
             self.api.thumbnail(video, photo)
@@ -372,27 +431,34 @@ class Worker:
 
     def tick(self):
         config = self.settings()
-        if config.get('enabled') is not True:
-            self.status('paused', 'Uploads staan uit.')
-            return
+        self.collect_manual()
         if not (self.root / 'token.json').is_file():
             self.status('not-linked', 'Koppel eerst ' + CHANNEL + '.')
             return
-        since = config.get('since', '')
-        if not re.fullmatch(r'\d{8}T\d{12}Z', since):
-            raise UploadError('Geen geldige starttijd ingesteld. Activeer uploads via Beheer.')
-        self.collect(since)
-        row = self.db.execute('SELECT * FROM job WHERE done=0 AND next_try<=? ORDER BY next_try,rowid LIMIT 1',
-                              (time.time(),)).fetchone()
-        if not row:
-            self.status('waiting', 'Gereed; wacht op passages boven 35 km/u.')
+        enabled = config.get('enabled') is True
+        if enabled:
+            since = config.get('since', '')
+            if not re.fullmatch(r'\d{8}T\d{12}Z', since):
+                raise UploadError('Geen geldige starttijd ingesteld. Activeer uploads via Beheer.')
+            self.collect(since)
+        rows = self.db.execute('SELECT * FROM job WHERE done=0 AND next_try<=? ORDER BY next_try,rowid',
+                               (time.time(),)).fetchall()
+        row = next((r for r in rows if PHOTO_NAME.fullmatch(r['name']) and
+                    (self.root / 'requests' / r['name']).is_file()), None)
+        manual = row is not None
+        if row is None and enabled and rows:
+            row = rows[0]
+        if row is None:
+            self.status('waiting' if enabled else 'paused',
+                        'Gereed; wacht op passages.' if enabled else 'Automatische uploads staan uit.')
             return
         try:
             self.status('uploading', 'Fragment, afspeellijst en snelheidsfoto worden verwerkt.')
-            self.process(row)
+            self.process(row, manual=manual)
+            if manual and self.db.execute('SELECT done FROM job WHERE name=?', (row['name'],)).fetchone()[0]:
+                (self.root / 'requests' / row['name']).unlink(missing_ok=True)
             self.status('waiting', 'Uploadtaak bijgewerkt.')
         except Exception as error:
-            # Do not log request URLs, OAuth tokens, or arbitrary HTTP response bodies.
             message = str(error) if isinstance(error, UploadError) else 'Upload tijdelijk mislukt (' + type(error).__name__ + ').'
             attempts = row['attempts'] + 1
             delay = min(3600, 30 * 2 ** min(attempts, 7))
