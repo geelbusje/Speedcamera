@@ -2,7 +2,7 @@
 
 De optionele uploadtaak stuurt nieuwe passages **boven 35 km/u** naar **@HanomagLennard**, in de afspeellijst **Koningstraat**. Video's worden expliciet `unlisted` (verborgen) geüpload. Iedereen met de link kan kijken. Abonnees krijgen geen uploadmelding.
 
-De preview is **dezelfde JPEG-snelheidsfoto uit de galerij**, inclusief de bestaande snelheidsaanduiding. Er wordt geen alternatieve afbeelding gemaakt. Alleen foto's boven 2 MiB worden verkleind, zonder bijsnijden. YouTube moet aangepaste thumbnails toestaan op het kanaal. De taak wacht tot YouTube de video heeft verwerkt voordat hij de preview instelt.
+De preview is **dezelfde JPEG-snelheidsfoto uit de galerij**, inclusief de bestaande snelheidsaanduiding. Er wordt geen alternatieve afbeelding gemaakt. De originele JPEG wordt ongewijzigd verstuurd, ook boven 2 MiB (maximaal 50 MiB voor deze videocategorie). YouTube moet aangepaste thumbnails toestaan op het kanaal. De taak wacht tot YouTube de video heeft verwerkt voordat hij de preview instelt.
 
 ## Eenmalig Google koppelen
 
@@ -36,7 +36,7 @@ docker compose --profile youtube up -d --no-deps youtube
 
 Deze opdracht richt zich alleen op de uploader; er is geen `down`, volumeverwijdering of herstart van de videoscanner nodig. In Container Station kun je de serviceconfiguratie toevoegen, maar vermijd een actie die de hele applicatie opnieuw aanmaakt. De uploadcontainer heeft geen inkomende poorten nodig en heeft de videomap alleen-lezen gekoppeld.
 
-De service heeft maximaal een halve CPU en 384 MiB geheugen. Per keer verwerkt hij één fragment met één codec-thread. De eerste start installeert PyAV, Pillow en tijdzonegegevens; dit vereist internet. Latere broncode-updates voor de uploader laad je door uitsluitend deze uploadercontainer te herstarten. De websiteknop werkt alleen de website bij.
+De service is standaard begrensd op een halve CPU en 384 MiB geheugen. Per keer verwerkt hij één fragment met één codec-thread. Fragmenten op de oorspronkelijke resolutie zijn groter en kunnen langer duren. De eerste start installeert PyAV, Pillow en tijdzonegegevens; dit vereist internet. Latere broncode-updates voor de uploader laad je door uitsluitend deze uploadercontainer te herstarten. De websiteknop werkt alleen de website bij.
 
 ## Activeren en werking
 
@@ -45,7 +45,7 @@ Controleer in **Beheer → YouTube** of de uploadtaak bereikbaar is. Klik daarna
 - Bij de eerste activering wordt een UTC-starttijd opgeslagen. Alleen opnames met een passage vanaf dat moment komen in aanmerking. Bestaande historische opnames worden niet stilzwijgend geüpload.
 - De taak gebruikt de al opgeslagen snelheid en videotijd. 35 km/u telt niet mee; een opgeslagen waarde groter dan 35 wel. De meetalgoritmen en kalibratie worden niet aangepast.
 - Alleen afgeronde bronvideo's met een opgeslagen voertuigfoto komen in aanmerking. Passages zonder bruikbare foto, inclusief door de voertuigfilter geweigerde foto's, worden overgeslagen.
-- Het fragment bevat de passage tussen A en B, circa drie seconden ervoor en drie seconden erna, begrensd door de bronvideo. Het is maximaal 800 × 600 met behoud van beeldverhouding, zonder audio. De bronvideo wordt niet gewijzigd.
+- Het fragment bevat de passage tussen A en B, circa drie seconden ervoor en drie seconden erna, begrensd door de bronvideo. Het behoudt de oorspronkelijke resolutie (even pixelafmetingen voor H.264), beeldverhouding en framesnelheid. H.264 met CRF 16 levert hoge beeldkwaliteit zonder audio; YouTube comprimeert de video daarna zelf. De bronvideo wordt niet gewijzigd.
 - Datum en tijd in de titel komen uit de bestaande passagegegevens, gebaseerd op de opnamenaam. Weergave is Nederlandse tijd (`Europe/Amsterdam`), met snelheid en Afferden in/uit.
 - De afspeellijst Koningstraat wordt hergebruikt, of verborgen aangemaakt als hij ontbreekt. Meerdere lijsten met exact dezelfde naam blokkeren de taak totdat je ze unieke namen geeft. Een bestaande openbare lijst wordt niet automatisch veranderd; zet hem zelf eerst op verborgen of privé.
 - De taak bewaart uploadvoortgang, video-ID, afspeellijststatus en thumbnailstatus apart van de meetdatabase. Een afspeellijst- of thumbnailfout leidt niet tot opnieuw uploaden van de video. Bij netwerkfouten wordt de bestaande upload hervat. Uploadlimieten en fouten krijgen oplopende wachttijden.
