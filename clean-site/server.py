@@ -153,6 +153,23 @@ def gallery_filters(query):
     return (" WHERE " + " AND ".join(clauses) if clauses else ""), values
 
 
+def youtube_links(names):
+    """Read confirmed video IDs from the separate uploader queue."""
+    if not names:
+        return {}
+    path = DATA / "youtube" / "queue.sqlite"
+    if not path.is_file():
+        return {}
+    try:
+        with closing(sqlite3.connect(path.resolve().as_uri() + "?mode=ro", uri=True, timeout=1)) as db:
+            rows = db.execute("SELECT name, video FROM job WHERE name IN (" +
+                              ",".join("?" for _ in names) + ")", names).fetchall()
+        return {name: "https://youtu.be/" + video for name, video in rows
+                if isinstance(video, str) and re.fullmatch(r"[A-Za-z0-9_-]{11}", video)}
+    except (OSError, sqlite3.Error):
+        return {}
+
+
 def gallery_page(db, query, page):
     where, params = gallery_filters(query)
     order = GALLERY_ORDERS.get(query.get("sort", ["newest"])[0])
@@ -171,10 +188,11 @@ def gallery_page(db, query, page):
                           (*params, GALLERY_PAGE_SIZE, page * GALLERY_PAGE_SIZE)).fetchall()
     finally:
         db.rollback()
+    links = youtube_links([row[0] for row in rows])
     return {"total": total, "photos": [
         {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
          "speed": speed, "direction": direction, "directionLabel": direction_label(direction),
-         "vehicle": vehicle, "color": color}
+         "vehicle": vehicle, "color": color, "youtube": links.get(name)}
         for name, speed, direction, vehicle, color in rows]}
 
 
@@ -705,6 +723,33 @@ class Handler(BaseHTTPRequestHandler):
             with AUTH_LOCK:
                 SESSIONS.pop(self.session_token(), None)
             return self.reply(200, {"ok": True}, self.session_cookie(""))
+        if self.path == "/admin/youtube-passage":
+            try:
+                size = int(self.headers.get("Content-Length", "0"))
+                if not 0 < size <= 1024 or self.headers.get_content_type() != "application/json":
+                    raise ValueError()
+                name = json.loads(self.rfile.read(size))["name"]
+                if not isinstance(name, str) or not re.fullmatch(r"\d{8}T\d{12}Z-[0-9a-f]{8}\.jpg", name):
+                    raise ValueError()
+                if not (DATA / "fotos" / name).is_file():
+                    return self.reply(404, {"message": "Foto ontbreekt."})
+                database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
+                if not database.is_file():
+                    return self.reply(404, {"message": "Meting ontbreekt."})
+                with closing(sqlite3.connect(database.resolve().as_uri() + "?mode=ro", uri=True)) as db:
+                    speed = db.execute("""SELECT coalesce(m.speed,p.speed) FROM photo p
+                        LEFT JOIN measurement m ON m.name=p.name WHERE p.name=?""", (name,)).fetchone()
+                if not speed or speed[0] is None:
+                    return self.reply(409, {"message": "Bij deze foto ontbreekt een snelheid."})
+                root = DATA / "youtube"
+                if not (root / "token.json").is_file():
+                    return self.reply(409, {"message": "Koppel eerst het YouTube-kanaal bij Beheer."})
+                requests = root / "requests"
+                requests.mkdir(parents=True, exist_ok=True, mode=0o700)
+                (requests / name).touch(mode=0o600, exist_ok=True)
+                return self.reply(202, {"message": "Passage toegevoegd aan de uploadwachtrij."})
+            except (ValueError, KeyError, TypeError, OSError):
+                return self.reply(400, {"message": "Passage kon niet worden toegevoegd."})
         if self.path in ("/admin/youtube", "/admin/youtube-token"):
             try:
                 size = int(self.headers.get("Content-Length", "0"))
