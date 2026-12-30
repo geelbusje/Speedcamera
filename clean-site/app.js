@@ -385,10 +385,37 @@ function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
   byId('photo-large').src = item.photo;
+  const link = byId('photo-youtube');
+  link.hidden = !item.youtube;
+  if (item.youtube) link.href = item.youtube;
+  else link.removeAttribute('href');
+  const upload = byId('photo-upload'), status = byId('photo-upload-status');
+  if (upload) {
+    upload.disabled = Boolean(item.youtube);
+    status.textContent = item.youtube ? 'Al beschikbaar op YouTube.' : '';
+  }
   byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time) +
     (item.speed == null ? '' : ' · ' + item.speed + ' km/u') + ' · ' + directionName(item);
   byId('photo-prev').disabled = photoIndex === 0 && galleryPage === 0;
   byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
+}
+if (adminMode) {
+  byId('photo-upload').onclick = async () => {
+    const item = galleryItems[photoIndex];
+    if (!item || !confirm('Deze passage als verborgen video naar YouTube uploaden? Iedereen met de link kan kijken.')) return;
+    const button = byId('photo-upload'), status = byId('photo-upload-status');
+    button.disabled = true;
+    try {
+      const response = await adminRequest('youtube-passage', {method:'POST',
+        headers:{'Content-Type':'application/json'}, body:JSON.stringify({name:item.name})});
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Upload aanvragen mislukt.');
+      status.textContent = data.message;
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = false;
+    }
+  };
 }
 async function adjacent(step) {
   if (viewerMoving || galleryBusy) return;
