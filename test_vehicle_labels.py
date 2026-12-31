@@ -2,18 +2,19 @@
 import ast
 import json
 import math
+from functools import lru_cache
 from pathlib import Path
 import unittest
 
 
 def recognition_functions():
     tree = ast.parse(Path(__file__).with_name('nas.py').read_text())
-    names = {'COLORS', 'VEHICLES', 'learned_label', 'classify_vehicle', 'VehicleRecognition'}
+    names = {'COLORS', 'VEHICLES', 'recognition_features', 'learned_label', 'classify_vehicle', 'VehicleRecognition'}
     nodes = [node for node in tree.body if
              isinstance(node, (ast.FunctionDef, ast.ClassDef)) and node.name in names or
              isinstance(node, ast.Assign) and any(
                  isinstance(target, ast.Name) and target.id in names for target in node.targets)]
-    scope = {'json': json, 'math': math}
+    scope = {'json': json, 'math': math, 'lru_cache': lru_cache}
     exec(compile(ast.Module(body=nodes, type_ignores=[]), 'nas.py', 'exec'), scope)
     return scope
 

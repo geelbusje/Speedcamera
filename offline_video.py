@@ -5,6 +5,7 @@ import math
 import os
 import re
 import threading
+import time
 from pathlib import Path
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -228,11 +229,14 @@ class VideoImport:
     def process(self, path, source, options, remove_source=True):
         a = self.app
         config, channel, start, merge = options
+        started = last_report = time.perf_counter()
+        timings = dict(decode=0., prepare=0., recognition=0., tracking=0., save=0.)
+        count = 0
+        elapsed_video = 0.
         try:
             tracker = a.VehicleTracker(config['points'], a.recognition.motion)
             light = a.LightMode()
             first = previous = None
-            count = 0
             # A file object prevents FFmpeg interpreting client data as a remote URL.
             with path.open('rb') as file, a.av.open(file, options={'protocol_whitelist': 'file,pipe'}) as container:
                 if not container.streams.video:
@@ -242,7 +246,10 @@ class VideoImport:
                 stream.thread_count = max(1, min(4, int(os.environ.get('VIDEO_DECODE_THREADS', '2'))))
                 duration = float(stream.duration * stream.time_base) if stream.duration else None
                 self.update(duration=duration)
+                previous_end = time.perf_counter()
                 for frame in container.decode(stream):
+                    tick = time.perf_counter()
+                    timings['decode'] += tick - previous_end
                     if self.cancel.is_set():
                         break
                     if frame.pts is None or frame.time_base is None:
@@ -254,14 +261,29 @@ class VideoImport:
                     previous = stamp
                     elapsed_video = stamp - first
                     image = frame.reformat(width=800, height=600, format='rgb24').to_image()
+                    after = time.perf_counter()
+                    timings['prepare'] += after - tick
+                    tick = after
                     detections, dark, person = a.recognition.traffic(image, config['points'], light, elapsed_video)
+                    after = time.perf_counter()
+                    timings['recognition'] += after - tick
+                    tick = after
                     passages = tracker.update(elapsed_video, detections, frame, dark, person,
                                               a.recognition.np.asarray(image.convert('L')))
+                    after = time.perf_counter()
+                    timings['tracking'] += after - tick
+                    tick = after
                     for index, (elapsed, direction, selection) in enumerate(passages):
                         self.save(source, elapsed_video + index / 1_000_000, config, channel, start,
                                   elapsed, direction, selection, dark, merge)
+                    after = time.perf_counter()
+                    timings['save'] += after - tick
                     count += 1
-                    self.update(frames=count, seconds=round(elapsed_video, 2))
+                    # Status polling does not need a lock acquisition for every frame.
+                    if after - last_report >= .5:
+                        self.update(frames=count, seconds=round(elapsed_video, 2))
+                        last_report = after
+                    previous_end = time.perf_counter()
                 if not count and not self.cancel.is_set():
                     raise ValueError('Geen leesbare videobeelden gevonden.')
             self.update(state='cancelled' if self.cancel.is_set() else 'done')
@@ -271,6 +293,15 @@ class VideoImport:
                 with a.PHOTO_LOCK, a.archive:
                     a.archive.execute('DELETE FROM video_source WHERE source=?', (source,))
         finally:
+            wall = time.perf_counter() - started
+            performance = {'wall_seconds': round(wall, 6),
+                           'frames_per_second': round(count / wall, 2) if wall > 0 else None,
+                           'stages_seconds': {key: round(value, 6) for key, value in timings.items()}}
+            self.update(frames=count, seconds=round(elapsed_video, 2), performance=performance)
+            try:
+                print('Videoanalyse-profiel: ' + json.dumps({'frames': count, **performance}), flush=True)
+            except OSError:
+                pass  # A closed log pipe must not interrupt cleanup or retain the worker lock.
             if remove_source:
                 path.unlink(missing_ok=True)
             with self.lock:
@@ -323,4 +354,5 @@ class VideoImport:
         self.update(**{field: values[field] + 1,
                        'photos': values['photos'] + int(not has_photo and status.startswith('saved')),
                        'without_photo': values['without_photo'] + int(not has_photo and not status.startswith('saved'))})
+
 

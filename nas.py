@@ -15,6 +15,7 @@ import time
 import zipfile
 from collections import deque
 from dataclasses import dataclass
+from functools import lru_cache
 from datetime import datetime, timezone
 from ipaddress import ip_address, ip_network
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -201,6 +202,10 @@ def open_archive():
         database.execute("""CREATE TABLE IF NOT EXISTS recognition (
             name TEXT PRIMARY KEY, features TEXT NOT NULL, color TEXT, vehicle TEXT
         )""")
+        # Avoid scanning every unlabelled passage to find a few confirmed examples.
+        database.execute("""CREATE INDEX IF NOT EXISTS recognition_labelled
+            ON recognition((color IS NOT NULL OR vehicle IS NOT NULL))
+            WHERE color IS NOT NULL OR vehicle IS NOT NULL""")
         database.execute("DELETE FROM recognition WHERE color IS NULL AND vehicle IS NULL AND name NOT IN (SELECT name FROM photo)")
         database.execute("CREATE INDEX IF NOT EXISTS slow_photo ON photo(name) WHERE speed < 25")
         database.execute("CREATE TEMP TABLE found (name TEXT PRIMARY KEY, size INTEGER)")
@@ -778,12 +783,18 @@ def vehicle_features(crop):
     return color, [min(width / height, 5) / 5] + [value - mean for value in shape], light
 
 
+@lru_cache(maxsize=1024)
+def recognition_features(encoded):
+    # Read-only callers; content keys also pick up corrections from other containers.
+    return json.loads(encoded)
+
+
 def learned_label(vector, samples, feature, column, limit):
     neighbors = []
     for sample in samples:
         if sample[column] is None:
             continue
-        previous = json.loads(sample["features"])[feature]
+        previous = recognition_features(sample["features"])[feature]
         distance = math.sqrt(sum((a - b) ** 2 for a, b in zip(vector, previous)) / len(vector))
         if feature == 1:
             distance += abs(vector[0] - previous[0]) / 2
@@ -855,8 +866,12 @@ def save_photo(selection, config, passage, channel, now, name, speed):
     if box is not None:
         palette, shape, light = vehicle_features(image.crop(box))
         with PHOTO_LOCK:
+            # The expression equality lets SQLite read the partial index in rowid
+            # order, preserving exactly the same latest 1000 confirmed examples.
             samples = archive.execute("""SELECT features, color, vehicle FROM recognition
-                WHERE color IS NOT NULL OR vehicle IS NOT NULL ORDER BY rowid DESC LIMIT 1000""").fetchall()
+                WHERE (color IS NOT NULL OR vehicle IS NOT NULL)
+                  AND (color IS NOT NULL OR vehicle IS NOT NULL)=1
+                ORDER BY rowid DESC LIMIT 1000""").fetchall()
         color, vehicle = classify_vehicle(kind, palette, shape, light, samples, dark=dark)
     image = frame.to_image()
     image = ImageOps.autocontrast(image, cutoff=1, preserve_tone=True)

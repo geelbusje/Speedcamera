@@ -186,7 +186,53 @@ class OfflineVideoTests(unittest.TestCase):
         self.assertEqual(self.job.status()['frames'], 13)
         self.assertEqual(self.app.archive.execute('SELECT speed FROM measurement').fetchone()[0], 43)
         self.assertEqual(self.app.recognition.traffic.call_count, 13)
+        profile = self.job.status()['performance']
+        self.assertGreater(profile['wall_seconds'], 0)
+        self.assertGreater(profile['frames_per_second'], 0)
+        self.assertEqual(set(profile['stages_seconds']), {'decode', 'prepare', 'recognition', 'tracking', 'save'})
+        self.assertTrue(all(value >= 0 for value in profile['stages_seconds'].values()))
         self.assertFalse(path.exists())
+
+    def run_mocked_frames(self, stamps, cancel=False):
+        from PIL import Image
+        import numpy as np
+        from fractions import Fraction
+        frames = []
+        for stamp in stamps:
+            frame = Mock(pts=stamp, time_base=Fraction(1, 10))
+            frame.reformat.return_value.to_image.return_value = Image.new('RGB', (800, 600))
+            frames.append(frame)
+        container = Mock()
+        container.__enter__ = Mock(return_value=container)
+        container.__exit__ = Mock(return_value=False)
+        container.streams.video = [SimpleNamespace(duration=None, time_base=Fraction(1, 10))]
+        container.decode.return_value = iter(frames)
+        self.app.av = SimpleNamespace(open=Mock(return_value=container))
+        self.app.recognition.np = np
+        self.app.recognition.motion = None
+        def traffic(*args):
+            if cancel:
+                self.job.cancel.set()
+            return [], False, False
+        self.app.recognition.traffic.side_effect = traffic
+        path = self.app.ROOT / 'video-import.part'
+        path.write_bytes(b'fake container')
+        self.job.process(path, 'source', (self.config, 1, self.start, False), False)
+        self.assertTrue(path.exists())
+        self.assertFalse(self.job.busy)
+        return self.job.status()
+
+    def test_profile_does_not_hide_invalid_timestamps(self):
+        status = self.run_mocked_frames([10, 10])
+        self.assertEqual(status['state'], 'error')
+        self.assertIn('Videotijdstempels lopen niet op', status['error'])
+        self.assertEqual(status['frames'], 1)
+
+    def test_cancellation_keeps_exact_final_frame_count(self):
+        status = self.run_mocked_frames([10, 11, 12], cancel=True)
+        self.assertEqual(status['state'], 'cancelled')
+        self.assertEqual(status['frames'], 1)
+        self.assertEqual(self.app.recognition.traffic.call_count, 1)
 
     def test_offline_missing_model_never_downloads(self):
         fake_cv = SimpleNamespace(setNumThreads=Mock())
@@ -199,3 +245,4 @@ class OfflineVideoTests(unittest.TestCase):
 
 if __name__ == '__main__':
     unittest.main()
+
