@@ -420,7 +420,6 @@ function showPhoto() {
   if (adminMode) {
     byId('label-vehicle').value = item.vehicle || 'Onbekend';
     byId('label-color').value = item.color || 'Onbekend';
-    byId('label-learn').checked = false;
     byId('label-status').textContent = '';
   }
   const link = byId('photo-youtube');
@@ -447,7 +446,7 @@ if (adminMode) {
     button.disabled = true;
     try {
       const response = await adminRequest('photo-labels', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:item.name, vehicle, color, learn:byId('label-learn').checked})});
+        body:JSON.stringify({name:item.name, vehicle, color})});
       const data = await response.json();
       if (!response.ok) throw new Error(data.message);
       item.vehicle = vehicle; item.color = color;

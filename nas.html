@@ -228,8 +228,7 @@ body{background:radial-gradient(ellipse at 95% 0%,#263d49 0%,transparent 42%),#1
 <label>Snelheid op de foto (km/h) <input id="photo-speed" type="number" min="0" max="6000" step="1"></label>
 <label>Voertuigtype <select id="photo-vehicle"></select></label>
 <label>Kleur <select id="photo-color"></select></label>
-<label><input id="photo-learn" type="checkbox" style="width:auto"> Gebruik deze labels als voorbeeld voor herkenning (nieuwe passagefoto’s)</label>
-<p>Tractor en bestelauto leren van bevestigde voorbeelden. Geef minstens twee duidelijke foto's hetzelfde type en vink hierboven het gebruik als voorbeeld aan. Bij twijfel blijft het type onbekend. Kleur blijft onbekend bij nachtbeelden.</p>
+<p>Automatische kleur- en typeherkenning staat uit. Deze labels kun je handmatig invullen.</p>
 <button type="submit">Gegevens opslaan</button>
 <button id="remove-photo" type="button">Foto verwijderen</button>
 <p id="photo-feedback" role="status"></p>
@@ -512,7 +511,6 @@ async function galleryCard(name) {
         $('photo-speed').value = speed ?? ''
         $('photo-speed').readOnly = speed !== null
         $('photo-color').value = color
-        $('photo-learn').checked = false
         $('photo-vehicle').value = vehicle
         $('photo-feedback').textContent = ''
         editor.hidden = !isAdmin || !$('photo-color').options.length
@@ -896,7 +894,7 @@ editor.onsubmit = event => {
     changePhoto('/foto-bewerken', {
         speed: speed.value === '' || speed.readOnly ? null : speed.valueAsNumber,
         color: $('photo-color').value, vehicle: $('photo-vehicle').value,
-        learn: $('photo-learn').checked
+        learn: false
     })
 }
 $('remove-photo').onclick = () => {

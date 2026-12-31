@@ -1,5 +1,11 @@
 # Voertuigtype en kleur
 
+**Automatische kleur- en typeherkenning is uitgeschakeld.** De scanner berekent geen foto-eigenschappen, zoekt geen leervoorbeelden op en bewaart geen nieuwe herkenningskenmerken. De achtergrondtraining bij de start staat eveneens uit.
+
+De voertuigdetectie voor de snelheidsmeting en de personencontrole voor foto's blijven actief. Alle frames, tijdstempels en de kalibratie van 11,6 meter blijven behouden. Nieuwe foto's krijgen voor kleur en type `Onbekend`. Eerdere labels blijven bewaard en zijn desgewenst handmatig te wijzigen.
+
+De optie om een foto als leervoorbeeld te gebruiken is uit de website verwijderd. De onderstaande uitleg beschrijft de eerdere, nu uitgeschakelde automatische herkenning.
+
 De galerij toont voertuigtype en kleur bij een geopende foto. De filters bevatten Personenauto, Bestelauto, Vrachtwagen, Bus, Motorfiets, Tractor, Fiets, Overig en Onbekend. Beheer kan labels corrigeren en expliciet als leervoorbeeld bewaren. De oorspronkelijke video, snelheid, tijd en kalibratie veranderen hierdoor niet.
 
 ## Grenzen van de huidige herkenning

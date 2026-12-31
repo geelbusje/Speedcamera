@@ -1,5 +1,17 @@
 # Verwerking optimaliseren met dezelfde meetresultaten
 
+## Automatische kleur- en typeanalyse uitgeschakeld
+
+Op verzoek staat `PHOTO_LABELS_ENABLED` op `False`. Per passagefoto vervallen het berekenen van kleur- en vormkenmerken, het ophalen van voorbeelden, de labelvergelijking en het bewaren van nieuwe herkenningskenmerken. Ook de achtergrondtraining start niet meer. De AI-detectie voor snelheidsmeting en de personencontrole zijn ongewijzigd.
+
+Nieuwe foto's krijgen `Onbekend` als kleur en voertuigtype. Oude labels blijven bestaan; handmatig bewerken blijft mogelijk. De website biedt geen optie meer om foto's als leervoorbeeld op te slaan.
+
+Een lokale test op een synthetische foto van 1280×960 pixels bespaarde ongeveer 4 ms per foto met 200 gelabelde voorbeelden en 20 ms met 1000 voorbeelden. Zonder voorbeelden was het verschil minder dan 1 ms. De personencontrole was in die test vervangen door een testfunctie. De JPEG-bytes waren vóór en na exact gelijk. Dit is geen meting van de totale verwerkingstijd op de QNAP en toont geen totale versnelling van 3× aan.
+
+Alle 94 beschikbare tests slagen: 64 voor scanner, foto's en YouTube en 30 voor website, galerij en toegang. De tests controleren expliciet dat de uitgeschakelde analyse geen herkenningsqueries of kenmerkberekeningen uitvoert en dat snelheid, JPEG-inhoud, personencontrole en nachtfotostatus behouden blijven.
+
+De historische benchmarks hieronder beschrijven de eerdere optimalisatie van een herkenningspad dat nu niet meer actief is.
+
 De optimalisatie vermindert dubbel werk rond opgeslagen herkenningsvoorbeelden. Het AI-model, de detectiedrempels, framekeuze, PTS-berekening, tracking, kalibratie en JPEG-instellingen blijven gelijk. De scanner verwerkt alle videoframes.
 
 ## Wijzigingen
@@ -25,7 +37,7 @@ De zware AI-detectie per frame wordt hiermee niet versneld. Als die op de QNAP d
 - Op dezelfde synthetische H.264-video zijn alle 180 verwerkte beeldpixels en tijdstempels gelijk. Beide richtingen leveren dezelfde twee passages op: 17 km/u A–B en 22 km/u B–A bij 11,6 meter.
 - Meetrijen, passagekoppelingen, geselecteerde native fotoframes en bronbestand zijn vóór en na exact gelijk. De detector is hierbij een deterministische testdetector; deze vergelijking beoordeelt geen echte AI-herkenningsnauwkeurigheid.
 - De kleur/type-uitvoer is gelijk voor 30 benchmarkgevallen. Aanvullende tests vergelijken caching met de ongecachete berekening, de nieuwste 1000 rijen, wijzigingen en verwijderingen, ongeldige tijdstempels en annuleren.
-- Alle 90 beschikbare tests slagen: 60 voor scanner, herkenning en YouTube en 30 voor website, galerij en toegang.
+- Voor de eerdere parallelle-decoderwijziging slaagden alle 90 toen beschikbare tests: 60 voor scanner, herkenning en YouTube en 30 voor website, galerij en toegang.
 
 Reproduceer de vergelijking met een checkout van de vorige versie:
 

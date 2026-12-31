@@ -49,6 +49,8 @@ COLORS = ("Onbekend", "Wit", "Zwart", "Grijs", "Zilver", "Rood", "Blauw", "Groen
           "Geel", "Oranje", "Bruin", "Beige", "Overig")
 VEHICLES = ("Onbekend", "Personenauto", "Bestelauto", "Vrachtwagen", "Bus",
             "Motorfiets", "Tractor", "Fiets", "Overig")
+# Automatic photo attributes are disabled; traffic detection for timing is separate.
+PHOTO_LABELS_ENABLED = False
 CAPTURES = queue.Queue(maxsize=3)
 GITHUB_UPDATE_COMMAND = os.environ.get("GITHUB_UPDATE_COMMAND", "").strip()
 github_update = {"running": False, "started": None, "finished": None, "ok": None, "output": ""}
@@ -863,7 +865,7 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         return "person"
     status = "saved_dark" if dark else "saved"
     color = vehicle = "Onbekend"
-    if box is not None:
+    if PHOTO_LABELS_ENABLED and box is not None:
         palette, shape, light = vehicle_features(image.crop(box))
         with PHOTO_LOCK:
             # The expression equality lets SQLite read the partial index in rowid
@@ -894,7 +896,7 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         store(photos / name, output.getbuffer())
         archive.execute("INSERT INTO photo(name, size, speed, color, vehicle) VALUES (?, ?, ?, ?, ?)",
                         (name, output.tell(), speed, color, vehicle))
-        if box is not None:
+        if PHOTO_LABELS_ENABLED and box is not None:
             archive.execute("INSERT INTO recognition(name, features) VALUES (?, ?)",
                             (name, json.dumps([palette, shape])))
     return status
@@ -1559,7 +1561,7 @@ def main():
         print("Videoscanner gestart; site draait in afzonderlijke container.", flush=True)
         threading.Event().wait()
         return
-    if recognition is not None:
+    if recognition is not None and PHOTO_LABELS_ENABLED:
         training_points = settings.get(str(channel_now), {}).get("points", DEFAULT_POINTS)
         threading.Thread(target=train_archive, args=(training_points,), daemon=True).start()
     revision = 0
