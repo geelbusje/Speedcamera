@@ -233,6 +233,7 @@ class VideoImport:
         timings = dict(decode=0., prepare=0., recognition=0., tracking=0., save=0.)
         count = 0
         elapsed_video = 0.
+        decoder = {}
         try:
             tracker = a.VehicleTracker(config['points'], a.recognition.motion)
             light = a.LightMode()
@@ -244,6 +245,13 @@ class VideoImport:
                 stream = container.streams.video[0]
                 # Bound decoder buffers on QNAP; all frames and their PTS remain intact.
                 stream.thread_count = max(1, min(4, int(os.environ.get('VIDEO_DECODE_THREADS', '2'))))
+                # Decode independent frames concurrently; still consume every frame
+                # in presentation order with its original PTS. Keep SLICE as a rollback.
+                thread_type = os.environ.get('VIDEO_DECODE_THREAD_TYPE', 'AUTO').strip().upper()
+                if thread_type not in ('AUTO', 'FRAME', 'SLICE'):
+                    raise ValueError('VIDEO_DECODE_THREAD_TYPE moet AUTO, FRAME of SLICE zijn.')
+                stream.thread_type = thread_type
+                decoder = {'thread_type': thread_type, 'threads': stream.thread_count}
                 duration = float(stream.duration * stream.time_base) if stream.duration else None
                 self.update(duration=duration)
                 previous_end = time.perf_counter()
@@ -296,7 +304,8 @@ class VideoImport:
             wall = time.perf_counter() - started
             performance = {'wall_seconds': round(wall, 6),
                            'frames_per_second': round(count / wall, 2) if wall > 0 else None,
-                           'stages_seconds': {key: round(value, 6) for key, value in timings.items()}}
+                           'stages_seconds': {key: round(value, 6) for key, value in timings.items()},
+                           'decoder': decoder}
             self.update(frames=count, seconds=round(elapsed_video, 2), performance=performance)
             try:
                 print('Videoanalyse-profiel: ' + json.dumps({'frames': count, **performance}), flush=True)

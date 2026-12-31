@@ -1,5 +1,6 @@
 import io
 import json
+import os
 import sqlite3
 import tempfile
 import threading
@@ -233,6 +234,32 @@ class OfflineVideoTests(unittest.TestCase):
         self.assertEqual(status['state'], 'cancelled')
         self.assertEqual(status['frames'], 1)
         self.assertEqual(self.app.recognition.traffic.call_count, 1)
+
+    def test_auto_decoder_uses_two_threads_by_default(self):
+        with patch.dict(os.environ, VIDEO_DECODE_THREADS='2'):
+            os.environ.pop('VIDEO_DECODE_THREAD_TYPE', None)
+            status = self.run_mocked_frames([10, 11])
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['performance']['decoder'], {'thread_type': 'AUTO', 'threads': 2})
+
+    def test_decoder_threads_are_bounded(self):
+        with patch.dict(os.environ, VIDEO_DECODE_THREAD_TYPE='AUTO', VIDEO_DECODE_THREADS='100'):
+            status = self.run_mocked_frames([10, 11])
+        self.assertEqual(status['performance']['decoder']['threads'], 4)
+
+    def test_slice_decoder_remains_available(self):
+        with patch.dict(os.environ, VIDEO_DECODE_THREAD_TYPE='slice'):
+            status = self.run_mocked_frames([10, 11])
+        self.assertEqual(status['state'], 'done')
+        self.assertEqual(status['frames'], 2)
+        self.assertEqual(status['performance']['decoder']['thread_type'], 'SLICE')
+
+    def test_invalid_thread_type_stops_before_processing_frames(self):
+        with patch.dict(os.environ, VIDEO_DECODE_THREAD_TYPE='invalid'):
+            status = self.run_mocked_frames([10, 11])
+        self.assertEqual(status['state'], 'error')
+        self.assertIn('VIDEO_DECODE_THREAD_TYPE', status['error'])
+        self.app.recognition.traffic.assert_not_called()
 
     def test_offline_missing_model_never_downloads(self):
         fake_cv = SimpleNamespace(setNumThreads=Mock())

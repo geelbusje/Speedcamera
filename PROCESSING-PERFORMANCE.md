@@ -25,7 +25,7 @@ De zware AI-detectie per frame wordt hiermee niet versneld. Als die op de QNAP d
 - Op dezelfde synthetische H.264-video zijn alle 180 verwerkte beeldpixels en tijdstempels gelijk. Beide richtingen leveren dezelfde twee passages op: 17 km/u A–B en 22 km/u B–A bij 11,6 meter.
 - Meetrijen, passagekoppelingen, geselecteerde native fotoframes en bronbestand zijn vóór en na exact gelijk. De detector is hierbij een deterministische testdetector; deze vergelijking beoordeelt geen echte AI-herkenningsnauwkeurigheid.
 - De kleur/type-uitvoer is gelijk voor 30 benchmarkgevallen. Aanvullende tests vergelijken caching met de ongecachete berekening, de nieuwste 1000 rijen, wijzigingen en verwijderingen, ongeldige tijdstempels en annuleren.
-- Alle 84 beschikbare tests slagen: 54 voor scanner, herkenning en YouTube en 30 voor website, galerij en toegang.
+- Alle 90 beschikbare tests slagen: 60 voor scanner, herkenning en YouTube en 30 voor website, galerij en toegang.
 
 Reproduceer de vergelijking met een checkout van de vorige versie:
 
@@ -38,3 +38,23 @@ python benchmark_processing.py --baseline /pad/naar/04861e2
 Alleen `nas.py` en `offline_video.py` veranderen aan de productiecode. Er zijn geen originele video's, meetgegevens of foto's verwijderd of opnieuw gemeten. De eerste scannerstart maakt de extra index aan.
 
 De updateknop van de losse website werkt de videoscanner niet bij. Om deze optimalisatie te activeren moet de scanner de nieuwe code laden. Herstart de scanner op een geschikt moment; deze wijziging herstart geen containers en raakt de huidige verwerking niet aan.
+
+## Parallel decoderen op de TS-464
+
+De scanner gebruikt nu standaard `AUTO` met twee decoderthreads. Hiermee kunnen ook verschillende frames parallel worden gedecodeerd. De meetketen blijft de uitvoer op volgorde verwerken, inclusief de laatste gebufferde frames en de oorspronkelijke tijdstempels. Het model, de detectiedrempels en de kalibratie veranderen niet.
+
+Twee threads blijven de standaard om de CPU en het geheugen van de TS-464 niet volledig aan decodering toe te wijzen. `VIDEO_DECODE_THREADS` is begrensd tot 1–4. Met `VIDEO_DECODE_THREAD_TYPE=SLICE` kan de oude methode worden teruggezet; `FRAME` is eveneens mogelijk. Ongeldige instellingen stoppen de verwerking met een foutmelding.
+
+De scannerlogs vermelden de ingestelde decodermethode en het aantal threads in `performance.decoder`.
+
+Een lokale test met 180 synthetische 1080p H.264-frames gaf 1,31× sneller decoderen met AUTO/2 en 1,89× met AUTO/4 ten opzichte van SLICE/2. Alle pixels en tijdstempels waren identiek. Dit zijn uitsluitend decodertijden op de testmachine; ze voorspellen geen totale versnelling op de NAS.
+
+Aanvullende tests vergelijken 40 H.264- en 40 H.265-frames met B-frames onder SLICE/2, AUTO/2 en AUTO/4. Frametaantal, pixels en tijdstempels zijn exact gelijk en de bronvideo blijft intact. De volledige vergelijking met dezelfde 180-frame meetvideo geeft dezelfde meetrijen en fotoselecties.
+
+Voor een read-only vergelijking op een bestaande opname, zonder database of scannerinstellingen te wijzigen:
+
+```bash
+python benchmark_decoder_threads.py /pad/naar/originele-video.mp4
+```
+
+Zonder videopad maakt het script een tijdelijke synthetische opname. Drie keer snellere totale verwerking is hiermee niet aangetoond. Daarvoor is een profiel van de actieve videoscanner op de NAS nodig.
