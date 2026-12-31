@@ -157,6 +157,18 @@ class TestAdmin(TestCase):
         self.assertEqual(self.request('/admin/')[1]['Location'], '/#beheer')
         self.assertEqual(self.request('/admin/login', 'POST', {'password': self.password})[0], 503)
 
+    def test_photo_attributes_absent_from_public_and_admin_gallery(self):
+        cookie = self.login()
+        for path, session in (('/', None), ('/admin/', cookie)):
+            code, _, page = self.request(path, cookie=session)
+            self.assertEqual(code, 200)
+            for marker in (b'name="vehicle"', b'name="color"', b'id="photo-labels"',
+                           b'id="photo-label-form"', b'id="label-vehicle"', b'id="label-color"'):
+                self.assertNotIn(marker, page)
+            for marker in (b'name="direction"', b'name="weekday"', b'id="photo-youtube"'):
+                self.assertIn(marker, page)
+        self.assertIn(b'id="photo-upload"', self.request('/admin/', cookie=cookie)[2])
+
     def test_private_resources_require_session_and_no_static_fallback(self):
         server.set_password(self.password)
         for path in ('/admin/measurements', '/admin/version', '/admin/calibration', '/admin/sample.jpg', '/admin/youtube'):

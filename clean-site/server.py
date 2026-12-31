@@ -124,7 +124,7 @@ def video_queue_status():
     return result
 
 
-GALLERY_PAGE_SIZE = 40
+GALLERY_PAGE_SIZE = 20
 DIRECTIONS = ("Afferden uit", "Afferden in", "Onbekend")
 WEEKDAYS = ("maandag", "dinsdag", "woensdag", "donderdag", "vrijdag", "zaterdag", "zondag")
 DIRECTION_RANK = "CASE m.direction WHEN 'A-B' THEN 0 WHEN 'B-A' THEN 1 ELSE 2 END"
@@ -192,18 +192,13 @@ def gallery_filters(query):
     if speeds.get("min", 0) > speeds.get("max", 99999):
         raise ValueError("De maximumsnelheid ligt onder de minimumsnelheid.")
 
-    for key, column in (("vehicle", "p.vehicle"), ("color", "p.color"), ("direction", "m.direction")):
-        raw = value(key)
-        if raw:
-            if key == "direction":
-                label = {"A-B": DIRECTIONS[0], "B-A": DIRECTIONS[1]}.get(raw, raw)
-                if label not in DIRECTIONS:
-                    raise ValueError("Kies een geldige rijrichting.")
-                clauses.append(f"({DIRECTION_LABEL}) = ?")
-                values.append(label)
-            else:
-                clauses.append(f"coalesce(nullif({column}, ''), 'Onbekend') = ?")
-                values.append(raw)
+    raw = value("direction")
+    if raw:
+        label = {"A-B": DIRECTIONS[0], "B-A": DIRECTIONS[1]}.get(raw, raw)
+        if label not in DIRECTIONS:
+            raise ValueError("Kies een geldige rijrichting.")
+        clauses.append(f"({DIRECTION_LABEL}) = ?")
+        values.append(label)
 
     weekday = value("weekday").lower()
     if weekday:
@@ -219,7 +214,7 @@ def gallery_filters(query):
     # instr uses literal text: % and _ aren't wildcards.
     fields = ("p.name || ' ' || coalesce(m.speed, p.speed, '') || ' km/u ' || "
               "coalesce(m.direction, 'Onbekend') || ' ' || (" + DIRECTION_LABEL +
-              ") || ' ' || coalesce(p.vehicle, 'Onbekend') || ' ' || coalesce(p.color, 'Onbekend')")
+              ")")
     for term in search.lower().split():
         if term in WEEKDAYS:
             clauses.append("measurement_weekday(substr(p.name,1,11)) = ?")
@@ -269,7 +264,7 @@ def gallery_page(db, query, page):
     db.execute("BEGIN")
     try:
         total = db.execute("SELECT count(*)" + (source + where if where else " FROM photo"), params).fetchone()[0]
-        rows = db.execute("SELECT p.name, coalesce(m.speed, p.speed), m.direction, p.vehicle, p.color" +
+        rows = db.execute("SELECT p.name, coalesce(m.speed, p.speed), m.direction" +
                           source + where + " ORDER BY " + order + " LIMIT ? OFFSET ?",
                           (*params, GALLERY_PAGE_SIZE, page * GALLERY_PAGE_SIZE)).fetchall()
     finally:
@@ -278,8 +273,8 @@ def gallery_page(db, query, page):
     return {"total": total, "photos": [
         {"name": name, "photo": "/vehicle-photo/" + name, "time": measurement_time(name),
          "speed": speed, "direction": direction, "directionLabel": direction_label(direction),
-         "vehicle": vehicle, "color": color, "youtube": links.get(name)}
-        for name, speed, direction, vehicle, color in rows]}
+         "youtube": links.get(name)}
+        for name, speed, direction in rows]}
 
 
 SPEED_BANDS = ("< 25", "25–35", "> 35–45", "> 45–55", "> 55–65", "> 65")

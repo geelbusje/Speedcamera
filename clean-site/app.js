@@ -337,6 +337,7 @@ if (adminMode) {
   loadCalibration().catch(error => { pointStatus.textContent = error.message; });
 }
 
+const galleryPageSize = 20;
 const galleryGrid = document.querySelector('#gallery-grid');
 const viewer = document.querySelector('#photo-viewer');
 let galleryPage = 0, galleryItems = [], galleryTotal = 0, photoIndex = 0, galleryRequest = 0;
@@ -345,7 +346,7 @@ const byId = id => document.getElementById(id);
 const filterForm = byId('gallery-filters');
 function galleryNavigation() {
   byId('gallery-newer').disabled = galleryBusy || galleryPage === 0;
-  byId('gallery-older').disabled = galleryBusy || (galleryPage + 1) * 40 >= galleryTotal;
+  byId('gallery-older').disabled = galleryBusy || (galleryPage + 1) * galleryPageSize >= galleryTotal;
 }
 async function loadGallery(page = galleryPage) {
   const request = ++galleryRequest;
@@ -373,13 +374,13 @@ async function loadGallery(page = galleryPage) {
       const direction = document.createElement('span');
       direction.textContent = directionName(item);
       direction.className = 'photo-direction' + (item.direction === 'A-B' ? ' out-text' : item.direction === 'B-A' ? ' in-text' : '');
-      button.title = [item.vehicle, item.color, directionName(item)].filter(Boolean).join(' · ');
+      button.title = directionName(item);
       button.append(img, time, speed, direction);
       button.onclick = () => { photoIndex = index; showPhoto(); if (!viewer.open) viewer.showModal(); };
       return button;
     }));
     const total = galleryTotal.toLocaleString('nl-NL');
-    const pages = Math.max(1, Math.ceil(galleryTotal / 40));
+    const pages = Math.max(1, Math.ceil(galleryTotal / galleryPageSize));
     byId('gallery-page').textContent = `Pagina ${galleryPage + 1} / ${pages} · ${total} ${galleryTotal === 1 ? 'foto' : 'foto’s'}`;
     if (!galleryItems.length) galleryGrid.textContent = galleryFilters.toString() ? 'Geen foto’s gevonden met deze filters.' : 'Nog geen opgeslagen passagefoto’s.';
     return true;
@@ -416,12 +417,6 @@ function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
   byId('photo-large').src = item.photo;
-  byId('photo-labels').textContent = [item.vehicle || 'Onbekend', item.color || 'Onbekend'].join(' · ');
-  if (adminMode) {
-    byId('label-vehicle').value = item.vehicle || 'Onbekend';
-    byId('label-color').value = item.color || 'Onbekend';
-    byId('label-status').textContent = '';
-  }
   const link = byId('photo-youtube');
   link.hidden = !item.youtube;
   if (item.youtube) link.href = item.youtube;
@@ -434,30 +429,9 @@ function showPhoto() {
   byId('photo-caption').textContent = (photoIndex + 1) + ' / ' + galleryItems.length + ' · ' + formatMeasurementTime(item.time) +
     (item.speed == null ? '' : ' · ' + item.speed + ' km/u') + ' · ' + directionName(item);
   byId('photo-prev').disabled = photoIndex === 0 && galleryPage === 0;
-  byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * 40 >= galleryTotal;
+  byId('photo-next').disabled = photoIndex === galleryItems.length - 1 && (galleryPage + 1) * galleryPageSize >= galleryTotal;
 }
 if (adminMode) {
-  byId('photo-label-form').onsubmit = async event => {
-    event.preventDefault();
-    const item = galleryItems[photoIndex];
-    if (!item) return;
-    const vehicle = byId('label-vehicle').value, color = byId('label-color').value;
-    const button = event.currentTarget.querySelector('button');
-    button.disabled = true;
-    try {
-      const response = await adminRequest('photo-labels', {method:'POST', headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({name:item.name, vehicle, color})});
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message);
-      item.vehicle = vehicle; item.color = color;
-      if (galleryItems[photoIndex]?.name === item.name) {
-        showPhoto();
-        byId('label-status').textContent = data.message;
-      }
-    } catch (error) {
-      if (galleryItems[photoIndex]?.name === item.name) byId('label-status').textContent = error.message;
-    } finally { button.disabled = false; }
-  };
   byId('photo-upload').onclick = async () => {
     const item = galleryItems[photoIndex];
     if (!item || !confirm('Deze passage als verborgen video naar YouTube uploaden? Iedereen met de link kan kijken.')) return;
@@ -484,7 +458,7 @@ async function adjacent(step) {
     else if (next < 0 && galleryPage > 0) {
       if (!await loadGallery(galleryPage - 1)) return;
       photoIndex = galleryItems.length - 1;
-    } else if (next >= galleryItems.length && (galleryPage + 1) * 40 < galleryTotal) {
+    } else if (next >= galleryItems.length && (galleryPage + 1) * galleryPageSize < galleryTotal) {
       if (!await loadGallery(galleryPage + 1)) return;
       photoIndex = 0;
     }
@@ -492,7 +466,7 @@ async function adjacent(step) {
   } finally { viewerMoving = false; }
 }
 byId('gallery-newer').onclick = () => { if (!galleryBusy && galleryPage > 0) loadGallery(galleryPage - 1); };
-byId('gallery-older').onclick = () => { if (!galleryBusy && (galleryPage + 1) * 40 < galleryTotal) loadGallery(galleryPage + 1); };
+byId('gallery-older').onclick = () => { if (!galleryBusy && (galleryPage + 1) * galleryPageSize < galleryTotal) loadGallery(galleryPage + 1); };
 byId('photo-prev').onclick = () => adjacent(-1);
 byId('photo-next').onclick = () => adjacent(1);
 byId('photo-close').onclick = () => viewer.close();

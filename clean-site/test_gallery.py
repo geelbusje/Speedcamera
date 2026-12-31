@@ -36,19 +36,27 @@ class GalleryTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:
             return server.gallery_page(reader, {key: [str(value)] for key, value in filters.items()}, page)
 
-    def test_combined_local_date_speed_direction_type_and_color(self):
+    def test_combined_local_date_speed_and_direction(self):
         result = self.gallery(**{'from': '2026-12-29', 'to': '2026-12-29', 'min': 35, 'max': 45,
-                                 'direction': 'A-B', 'vehicle': 'Personenauto', 'color': 'Rood'})
+                                 'direction': 'A-B'})
         self.assertEqual(result['total'], 1)
         self.assertEqual(result['photos'][0]['time'], '29-12-2026 00:00:00')
         self.assertEqual(result['photos'][0]['speed'], 42)
 
     def test_search_is_literal_and_case_insensitive(self):
-        self.assertEqual(self.gallery(q='ROOD personenauto')['total'], 2)
+        self.assertEqual(self.gallery(q='AFFERDEN UIT')['total'], 2)
         self.assertEqual(self.gallery(q='29-12-2026 00:00')['total'], 1)
         self.assertEqual(self.gallery(q='%')['total'], 0)
         self.assertEqual(self.gallery(q="' OR 1=1 --")['total'], 0)
         self.assertEqual(self.gallery(direction='Onbekend')['total'], 1)
+
+    def test_removed_attributes_do_not_filter_or_appear_in_results(self):
+        result = self.gallery(vehicle='Personenauto', color='Rood')
+        self.assertEqual(result['total'], 4)
+        self.assertEqual(self.gallery(q='rood personenauto')['total'], 0)
+        for photo in result['photos']:
+            self.assertNotIn('vehicle', photo)
+            self.assertNotIn('color', photo)
 
     def test_summer_time_day_boundary(self):
         self.add('20260701T215959', 40, 'Motorfiets', 'Zwart', 'B-A')
@@ -58,14 +66,17 @@ class GalleryTests(unittest.TestCase):
     def test_pagination_and_new_measurements(self):
         for second in range(45):
             self.add(f'20261229T1100{second:02d}', 40, 'Motorfiets', 'Zwart', 'B-A')
-        first = self.gallery(q='motorfiets')
-        second = self.gallery(page=1, q='motorfiets')
+        first = self.gallery(direction='B-A')
+        second = self.gallery(page=1, direction='B-A')
         self.assertEqual(first['total'], 46)
-        self.assertEqual(len(first['photos']), 40)
-        self.assertEqual(len(second['photos']), 6)
-        self.assertFalse({p['name'] for p in first['photos']} & {p['name'] for p in second['photos']})
+        third = self.gallery(page=2, direction='B-A')
+        self.assertEqual(len(first['photos']), 20)
+        self.assertEqual(len(second['photos']), 20)
+        self.assertEqual(len(third['photos']), 6)
+        self.assertEqual(len({p['name'] for page in (first, second, third)
+                              for p in page['photos']}), 46)
         self.add('20261229T120000', 40, 'Motorfiets', 'Zwart', 'B-A')
-        self.assertEqual(self.gallery(q='motorfiets')['total'], 47)
+        self.assertEqual(self.gallery(direction='B-A')['total'], 47)
 
     def test_direction_labels_search_and_sort(self):
         self.assertEqual(self.gallery(q='Afferden uit')['total'], 2)
@@ -91,7 +102,8 @@ class GalleryTests(unittest.TestCase):
             self.add(f'20261229T1100{second:02d}', 40 + second, 'Motorfiets', 'Zwart', 'B-A')
         first = self.gallery(sort='speed-desc', page=0)
         second = self.gallery(sort='speed-desc', page=1)
-        entries = first['photos'] + second['photos']
+        third = self.gallery(sort='speed-desc', page=2)
+        entries = first['photos'] + second['photos'] + third['photos']
         self.assertEqual(len({entry['name'] for entry in entries}), 49)
         self.assertEqual([entry['speed'] for entry in entries], sorted(
             [entry['speed'] for entry in entries], reverse=True))
