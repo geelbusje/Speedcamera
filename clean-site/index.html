@@ -209,6 +209,14 @@
       <article><h3>Gemiddelde snelheid per richting</h3><p class="chart-desc">Gemiddelde gemeten snelheid in km/u.</p><div id="direction-speed-chart"></div></article>
       <article class="wide"><h3>Snelheidsverdeling</h3><p class="chart-desc">Aantal voertuigen per hele km/u, van 30 t/m 65. Lagere en hogere snelheden in aparte groepen.</p><div id="band-chart" class="hour-groups"></div></article>
     </div>
+    <article style="margin-top:24px" aria-labelledby="daily-report-heading">
+      <h3 id="daily-report-heading">Dagrapport · conclusie</h3>
+      <p>Bevindingen per afgeronde meetdag, binnen de gekozen periode. Ook eerdere dagen zijn beschikbaar.</p>
+      <label for="daily-report-date">Kies een meetdag</label>
+      <select id="daily-report-date" style="max-width:100%;padding:10px;font:inherit"></select>
+      <div id="daily-report" aria-live="polite"></div>
+      <p id="daily-report-status" role="status"></p>
+    </article>
     <p id="analysis-status" role="status"></p>
   </section>
   <dialog id="photo-viewer" aria-label="Passagefoto">

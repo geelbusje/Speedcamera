@@ -48,7 +48,7 @@ VIDEO_QUEUE_LOCK = threading.Lock()
 video_queue = {"pending": None, "updated": None}
 
 
-def count_pending_videos(folder, database, channel=1):
+def count_pending_videos(folder, database, channel=1, pending_days=None):
     """Count eligible not-yet-completed recordings without opening video contents.
 
     The scanner records video_file only after a successful import. Check the
@@ -95,19 +95,26 @@ def count_pending_videos(folder, database, channel=1):
                 except ValueError:
                     continue
                 pending += 1
+                if pending_days is not None:
+                    stamp = datetime.strptime(match[1] + match[2], "%Y%m%d%H%M%S")
+                    zone = timezone.utc if match[3] else ZoneInfo("Europe/Amsterdam")
+                    day = stamp.replace(tzinfo=zone).astimezone(ZoneInfo("Europe/Amsterdam")).date()
+                    # A recording starting before midnight may cross into the next day.
+                    pending_days.update((day.isoformat(), (day + timedelta(days=1)).isoformat()))
     return pending
 
 
 def refresh_video_queue():
+    pending_days = set()
     try:
         pending = count_pending_videos(
             Path(os.environ.get("VIDEO_FOLDER", "/video-source")),
             Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite")),
-            int(os.environ.get("VIDEO_CHANNEL", "1")))
+            int(os.environ.get("VIDEO_CHANNEL", "1")), pending_days)
     except (OSError, sqlite3.Error, ValueError, RuntimeError):
         pending = None
     with VIDEO_QUEUE_LOCK:
-        video_queue.update(pending=pending, updated=time.time())
+        video_queue.update(pending=pending, pendingDays=sorted(pending_days) if pending is not None else None, updated=time.time())
 
 
 def video_queue_loop():
@@ -298,10 +305,11 @@ def traffic_statistics(db, query):
            "sum(speed), min(speed), max(speed), "
            "count(CASE WHEN speed < 25 THEN 1 END), "
            "count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END), "
-           "count(CASE WHEN speed > 35 THEN 1 END)"
+           "count(CASE WHEN speed > 35 THEN 1 END), "
+           "count(CASE WHEN speed > 30 THEN 1 END)"
            " FROM measurement" + where + " GROUP BY 1, 2"
            " UNION ALL SELECT NULL, direction, " + SPEED_BAND + ", 0, count(speed), "
-           "NULL, NULL, NULL, 0, 0, 0 FROM measurement"
+           "NULL, NULL, NULL, 0, 0, 0, 0 FROM measurement"
            + where + (" AND " if where else " WHERE ") + "speed IS NOT NULL GROUP BY 2, 3")
     by_hour = [[0] * len(DIRECTIONS) for _ in range(24)]
     hour_speed = [[[0, 0] for _ in DIRECTIONS] for _ in range(24)]  # measured, sum
@@ -309,6 +317,7 @@ def traffic_statistics(db, query):
     weekday_speed = [[[0, 0] for _ in DIRECTIONS] for _ in range(7)]
     by_band = [[0] * len(DIRECTIONS) for _ in SPEED_BANDS]
     by_direction = [[0, 0, 0] for _ in DIRECTIONS]  # count, measured, sum
+    daily = {}
     total = measured = speed_sum = untimed = 0
     low = high = None
     local = ZoneInfo("Europe/Amsterdam")
@@ -334,12 +343,22 @@ def traffic_statistics(db, query):
         if n:
             low = minimum if low is None else min(low, minimum)
             high = maximum if high is None else max(high, maximum)
-        for i, band_count in enumerate(bands):
+        for i, band_count in enumerate(bands[:3]):
             legacy_bands[i] += band_count
         stamp = local_hour(hour)
         if stamp is None:
             untimed += count
             continue
+        day = daily.setdefault(stamp.date(), {"total": 0, "measured": 0, "sum": 0,
+            "maximum": None, "over": 0, "hours": [0] * 24, "directions": [0] * 3})
+        day["total"] += count
+        day["measured"] += n
+        day["sum"] += subtotal or 0
+        day["over"] += bands[3]
+        if maximum is not None:
+            day["maximum"] = max(day["maximum"] or maximum, maximum)
+        day["hours"][stamp.hour] += count
+        day["directions"][d] += count
         by_hour[stamp.hour][d] += count
         hour_speed[stamp.hour][d][0] += n
         hour_speed[stamp.hour][d][1] += subtotal or 0
@@ -365,7 +384,57 @@ def traffic_statistics(db, query):
                           for day, groups in zip(WEEKDAYS, weekday_speed)],
         "speedBands": list(zip(SPEED_BANDS, by_band)),
         "bands": legacy_bands,
+        "dailyReports": daily_reports(daily),
     }
+
+
+def daily_reports(daily, now=None):
+    """Rebuild findings from aggregates, including backdated and corrected data.
+
+    Never infer completeness from the last measurement: require a fresh,
+    successful source-folder scan and no unfinished recordings for that day.
+    """
+    today = (now or datetime.now(ZoneInfo("Europe/Amsterdam"))).astimezone(ZoneInfo("Europe/Amsterdam")).date()
+    queue = video_queue_status()
+    blocked = queue.get("pendingDays")
+    verified = queue["pending"] is not None and blocked is not None
+    reports = []
+    for day, data in sorted(daily.items(), reverse=True):
+        if day >= today or not verified or day.isoformat() in blocked:
+            continue
+        total, measured = data["total"], data["measured"]
+        peak = max(data["hours"])
+        hours = [f"{hour:02d}:00–{hour:02d}:59" for hour, count in enumerate(data["hours"]) if count == peak]
+        findings = [f"Er zijn {total} passages geregistreerd."]
+        if measured:
+            average = data["sum"] / measured
+            percentage = 100 * data["over"] / measured
+            if data["over"]:
+                findings.append(f"{data['over']} van de {measured} snelheidsmetingen ({percentage:.1f}%) lagen boven 30 km/u. "
+                                f"De gemiddelde snelheid was {average:.1f} km/u; de hoogste gemeten snelheid {data['maximum']:g} km/u.")
+            else:
+                findings.append(f"Geen van de {measured} snelheidsmetingen lag boven 30 km/u. "
+                                f"Gemiddeld werd {average:.1f} km/u gemeten, met een maximum van {data['maximum']:g} km/u.")
+        else:
+            findings.append("Er zijn geen geldige snelheidsmetingen; een snelheidsconclusie is niet mogelijk.")
+        if len(hours) == 1:
+            findings.append(f"Het drukste gemeten uur was {hours[0]} met {peak} passages ({100 * peak / total:.1f}% van het dagtotaal).")
+        else:
+            findings.append(f"De drukste gemeten uren waren {', '.join(hours)}, elk met {peak} passages.")
+        out, inward, unknown = data["directions"]
+        if out != inward:
+            label = DIRECTIONS[0] if out > inward else DIRECTIONS[1]
+            findings.append(f"De meeste passages met bekende richting gingen {label}: {max(out, inward)} tegenover {min(out, inward)} in de andere richting.")
+        elif out:
+            findings.append(f"Beide rijrichtingen telden evenveel passages: {out} per richting.")
+        if unknown:
+            findings.append(f"Bij {unknown} passages was de rijrichting onbekend.")
+        if total > measured:
+            findings.append(f"Voor {total - measured} passages ontbreekt een snelheid.")
+        reports.append({"date": day.isoformat(), "title": f"{WEEKDAYS[day.weekday()].capitalize()} {day:%d-%m-%Y}",
+                        "paragraphs": findings, "note": "Gebaseerd op geregistreerde passages; dit bewijst geen ononderbroken cameradekking. Laat aangeleverde video's worden automatisch meegenomen."})
+    return {"reports": reports, "status": "Dagrapporten verschijnen na afloop van de dag zodra de bijbehorende video's verwerkt zijn."
+            if verified else "Afronding nog niet te controleren: de videowachtrij is niet beschikbaar. Rapporten volgen na een geslaagde controle."}
 
 
 TIMELINE_WINDOWS = {"hour": 1, "day": 14, "week": 12, "month": 12, "year": 10}

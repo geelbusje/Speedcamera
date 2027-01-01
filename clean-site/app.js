@@ -770,6 +770,32 @@ timelineBox.addEventListener('touchend', event => {
   else if (gesture.ratio < 0.82) zoomTimeline(1, gesture.anchor);
 });
 timelineBox.addEventListener('touchcancel', () => {pinch = null;});
+let dailyReports = [];
+function renderDailyReport() {
+  const target = byId('daily-report');
+  target.replaceChildren();
+  const report = dailyReports.find(report => report.date === byId('daily-report-date').value);
+  if (!report) return;
+  for (const text of [...report.paragraphs, report.note]) {
+    const paragraph = document.createElement('p');
+    paragraph.textContent = text;
+    target.append(paragraph);
+  }
+}
+byId('daily-report-date').addEventListener('change', renderDailyReport);
+function updateDailyReports(result) {
+  const select = byId('daily-report-date'), previous = select.value;
+  dailyReports = result.reports;
+  select.replaceChildren(...dailyReports.map(report => {
+    const option = document.createElement('option');
+    option.value = report.date; option.textContent = report.title;
+    return option;
+  }));
+  if (dailyReports.some(report => report.date === previous)) select.value = previous;
+  select.disabled = !dailyReports.length;
+  byId('daily-report-status').textContent = result.status;
+  renderDailyReport();
+}
 const statisticsForm = byId('statistics-filters');
 let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
 function applyStatisticsPeriod(period) {
@@ -790,6 +816,7 @@ async function loadStatistics() {
     const stats = await response.json();
     if (request !== statisticsRequest) return;
     if (!response.ok) throw new Error(stats.message || 'Statistieken tijdelijk niet beschikbaar.');
+    updateDailyReports(stats.dailyReports);
     const speed = value => value == null ? '—' : numberFormat.format(value) + ' km/u';
     const over = stats.bands?.[2] || 0;
     const metrics = [['Voertuigen', numberFormat.format(stats.total)], ['Gemiddeld', speed(stats.average)],
