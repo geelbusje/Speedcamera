@@ -145,6 +145,42 @@ class GalleryTests(unittest.TestCase):
         selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
         self.assertEqual(selected['hourSpeeds'][0]['all'], {'count': 1, 'average': 42.0})
 
+    def test_weekday_average_is_weighted_and_respects_period(self):
+        # Local Mondays across different weeks; one without photo, one without speed.
+        self.add('20261221T100000', 40, 'Motorfiets', 'Zwart', 'A-B')
+        self.add('20261221T100001', 50, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261221T100002', None, 'Motorfiets', 'Zwart', None)
+        with self.writer:
+            self.writer.execute("INSERT INTO measurement VALUES (?, ?, ?)",
+                                ('20261221T100003000000Z-00000001.jpg', 45, 'A-B'))
+        by_day = self.stats()['weekdaySpeeds']
+        self.assertEqual([row['day'] for row in by_day],
+                         ['Maandag', 'Dinsdag', 'Woensdag', 'Donderdag', 'Vrijdag', 'Zaterdag', 'Zondag'])
+        self.assertEqual(by_day[0]['all'], {'count': 4, 'average': 42.0})
+        self.assertEqual(by_day[1]['all'], {'count': 2, 'average': 35.0})
+        self.assertEqual(by_day[6]['all'], {'count': 0, 'average': None})
+        selected = self.stats(**{'from': '2026-12-21', 'to': '2026-12-21'})
+        self.assertEqual(selected['weekdaySpeeds'][0]['all'], {'count': 3, 'average': 45.0})
+        self.assertEqual(selected['weekdaySpeeds'][1]['all'], {'count': 0, 'average': None})
+
+    def test_speed_distribution_every_integer_and_outliers(self):
+        speeds = [20, 29, *range(30, 66), 66, 90, None, 35.6, 65.4]
+        for second, speed in enumerate(speeds):
+            self.add(f'20261231T1000{second:02d}', speed, 'Motorfiets', 'Zwart', 'A-B')
+        self.add('20261231T110000', 30, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261231T110001', 65, 'Motorfiets', 'Zwart', None)
+        stats = self.stats(**{'from': '2026-12-31', 'to': '2026-12-31'})
+        bands = dict(stats['speedBands'])
+        self.assertEqual(list(bands), ['< 30', *map(str, range(30, 66)), '> 65'])
+        self.assertEqual(bands['< 30'], [2, 0, 0])
+        self.assertEqual(bands['> 65'], [2, 0, 0])
+        self.assertEqual(bands['30'], [1, 1, 0])
+        self.assertEqual(bands['35'], [1, 0, 0])
+        self.assertEqual(bands['36'], [2, 0, 0])
+        self.assertEqual(bands['65'], [2, 0, 1])
+        self.assertEqual(sum(sum(row) for row in bands.values()), stats['measured'])
+        self.assertEqual(stats['bands'][2], 35)  # strict >35, not rounded
+
     def test_measurement_summary_includes_without_photos(self):
         with self.writer:
             self.writer.execute("INSERT INTO measurement VALUES ('no-photo', 46, 'B-A')")
@@ -163,12 +199,16 @@ class GalleryTests(unittest.TestCase):
         self.assertEqual(stats['hourSpeeds'][2]['all'], {'count': 2, 'average': 35.5})
         self.assertEqual(stats['hourBlocks'][2][1], [1, 1, 0])  # local 02:30 occurs twice
         self.assertEqual(stats['weekdays'][6][1], [1, 1, 0])
+        self.assertEqual(stats['weekdaySpeeds'][6]['all'], {'count': 2, 'average': 35.5})
         self.assertEqual(stats['bands'], [0, 1, 1])
         empty = self.stats(**{'from': '2026-01-01', 'to': '2026-01-01'})
         self.assertEqual(empty['total'], 0)
         self.assertIsNone(empty['average'])
         self.assertEqual(len(empty['hourBlocks']), 24)
         self.assertEqual(len(empty['weekdays']), 7)
+        self.assertTrue(all(row['all'] == {'count': 0, 'average': None} for row in empty['weekdaySpeeds']))
+        self.assertEqual(len(empty['speedBands']), 38)
+        self.assertTrue(all(counts == [0, 0, 0] for _, counts in empty['speedBands']))
 
     def timeline(self, **filters):
         with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:

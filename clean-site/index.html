@@ -52,7 +52,7 @@
 .chart-desc{font-size:.84rem;margin:0 0 14px;color:var(--muted)}
 .chart-legend{display:flex;gap:10px 22px;flex-wrap:wrap;margin:20px 0 8px;color:var(--label);font-size:.86rem}
 .chart-legend span{display:flex;align-items:center;gap:7px}.chart-legend i{width:12px;height:12px;border-radius:3px}
-.out{background:var(--chart-out)}.in{background:var(--chart-in)}.unknown{background:var(--chart-unknown)}
+.out{background:var(--chart-out)}.in{background:var(--chart-in)}.unknown{background:var(--chart-unknown)}.all{background:var(--chart-all)}
 .bar-row{grid-template-columns:minmax(95px,1fr) minmax(50px,2fr) minmax(38px,auto);margin:8px 0;gap:8px;font-variant-numeric:tabular-nums}
 .bar-row>span:last-child{text-align:right}
 .bar-track{display:flex;height:13px;border-radius:4px;overflow:hidden}
@@ -186,6 +186,7 @@
     </div>
     <div class="chart-grid">
       <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode.</p><div id="hour-chart" class="hour-groups"></div></article>
+      <article class="wide"><h3>Gemiddelde snelheid per tijdsblok</h3><p class="chart-desc">Gemiddelde per uur van de dag over de gekozen periode, alle richtingen samen (km/u).</p><div id="hour-average-chart" class="hour-groups"></div></article>
       <article class="wide speed-profile">
         <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · Tijdlijn</h3><p class="chart-desc" id="timeline-range" aria-live="polite">Periode laden…</p></div>
         <label><select id="hour-speed-direction" aria-label="Rijrichting gemiddelde snelheid"><option value="all">Alle richtingen</option><option value="out">Afferden uit</option><option value="in">Afferden in</option></select></label></div>
@@ -203,9 +204,10 @@
         <div id="hour-speed-chart" class="speed-profile-scroll"></div><p id="hour-speed-note" class="speed-profile-note" role="status">Wijs een meetpunt aan of tik erop. Ctrl + muiswiel of knijpen om te zoomen.</p>
       </article>
       <article><h3>Voertuigen per dag van de week</h3><p class="chart-desc">Totaal per weekdag binnen de periode.</p><div id="weekday-chart"></div></article>
+      <article><h3>Gemiddelde snelheid per dag van de week</h3><p class="chart-desc">Gemiddelde per weekdag binnen de gekozen periode, alle richtingen samen (km/u).</p><div id="weekday-average-chart"></div></article>
       <article><h3>Voertuigen per rijrichting</h3><p class="chart-desc">Aantal passages per richting.</p><div id="direction-chart"></div></article>
-      <article><h3>Snelheidsverdeling</h3><p class="chart-desc">Aantal voertuigen per snelheidsklasse (km/u).</p><div id="band-chart"></div></article>
       <article><h3>Gemiddelde snelheid per richting</h3><p class="chart-desc">Gemiddelde gemeten snelheid in km/u.</p><div id="direction-speed-chart"></div></article>
+      <article class="wide"><h3>Snelheidsverdeling</h3><p class="chart-desc">Aantal voertuigen per hele km/u, van 30 t/m 65. Lagere en hogere snelheden in aparte groepen.</p><div id="band-chart" class="hour-groups"></div></article>
     </div>
     <p id="analysis-status" role="status"></p>
   </section>

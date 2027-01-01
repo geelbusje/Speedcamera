@@ -524,7 +524,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') hide
 window.addEventListener('scroll', hideChartTooltip, {passive: true, capture: true});
 window.addEventListener('resize', hideChartTooltip);
 
-function barRow(label, values, max, unit = '', solidColor = null) {
+function barRow(label, values, max, unit = '', solidColor = null, measured = null) {
   const row = document.createElement('div'); row.className = 'bar-row';
   const name = document.createElement('span'); name.textContent = label;
   const track = document.createElement('div'); track.className = 'bar-track'; track.setAttribute('aria-hidden', 'true');
@@ -542,20 +542,28 @@ function barRow(label, values, max, unit = '', solidColor = null) {
       : 'Aantal voertuigen: ' + number.textContent]
     : [label, 'Totaal: ' + number.textContent + ' voertuigen',
       ...chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0))];
+  if (measured != null) lines.push('Aantal snelheidsmetingen: ' + numberFormat.format(measured));
   row.append(name, track, number);
   bindChartTooltip(row, lines);
   return row;
 }
-function stackedBars(id, entries, split = false) {
-  const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
+function placeBarRows(id, rows, split = false) {
   const box = byId(id);
-  const rows = entries.map(([label, values]) => barRow(label, values, max));
   if (split) {
-    const groups = [rows.slice(0,12),rows.slice(12)].map(items => {
+    const middle = Math.ceil(rows.length / 2);
+    const groups = [rows.slice(0,middle),rows.slice(middle)].map(items => {
       const group = document.createElement('div'); group.append(...items); return group;
     });
     box.replaceChildren(...groups);
   } else box.replaceChildren(...rows);
+}
+function stackedBars(id, entries, split = false) {
+  const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
+  placeBarRows(id, entries.map(([label, values]) => barRow(label, values, max)), split);
+}
+function averageBars(id, entries, max, split = false) {
+  placeBarRows(id, entries.map(([label, stats]) =>
+    barRow(label, [stats.average], max, ' km/u', 'all', stats.count)), split);
 }
 function directionBars(id, entries, unit = '') {
   const max = Math.max(1, ...entries.map(([, value]) => value || 0));
@@ -777,7 +785,15 @@ async function loadStatistics() {
     hideChartTooltip();
     stackedBars('hour-chart', stats.hourBlocks || [], true);
     stackedBars('weekday-chart', stats.weekdays || []);
-    stackedBars('band-chart', stats.speedBands || []);
+    const hourAverages = (stats.hourSpeeds || []).map(row => {
+      const hour = String(row.hour).padStart(2, '0');
+      return [hour + ':00–' + hour + ':59', row.all];
+    });
+    const weekdayAverages = (stats.weekdaySpeeds || []).map(row => [row.day, row.all]);
+    const averageMax = Math.max(1, ...[...hourAverages, ...weekdayAverages].map(([, row]) => row.average || 0));
+    averageBars('hour-average-chart', hourAverages, averageMax, true);
+    averageBars('weekday-average-chart', weekdayAverages, averageMax);
+    stackedBars('band-chart', stats.speedBands || [], true);
     directionBars('direction-chart', stats.directions || []);
     directionBars('direction-speed-chart', stats.directionSpeeds || [], ' km/u');
     byId('analysis-status').textContent = stats.total

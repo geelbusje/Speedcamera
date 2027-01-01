@@ -277,11 +277,10 @@ def gallery_page(db, query, page):
         for name, speed, direction in rows]}
 
 
-SPEED_BANDS = ("< 25", "25–35", "> 35–45", "> 45–55", "> 55–65", "> 65")
-BAND_CONDITIONS = (
-    "speed < 25", "speed BETWEEN 25 AND 35", "speed > 35 AND speed <= 45",
-    "speed > 45 AND speed <= 55", "speed > 55 AND speed <= 65", "speed > 65",
-)
+SPEED_BANDS = ("< 30", *(str(speed) for speed in range(30, 66)), "> 65")
+# Measurements are stored in whole km/u; round any fractional historical
+# values consistently and retain all outliers in the two outer bands.
+SPEED_BAND = "min(66, max(29, cast(round(speed) as integer)))"
 
 
 def traffic_statistics(db, query):
@@ -292,20 +291,40 @@ def traffic_statistics(db, query):
     """
     clauses, params = date_filters(query, "name")
     where = " WHERE " + " AND ".join(clauses) if clauses else ""
-    expressions = ", ".join(f"count(CASE WHEN {condition} THEN 1 END)" for condition in BAND_CONDITIONS)
-    sql = ("SELECT substr(name,1,11), direction, count(*), count(speed), "
-           "sum(speed), min(speed), max(speed), " + expressions +
-           " FROM measurement" + where + " GROUP BY 1, 2")
+    # Both aggregates use the same SQLite read snapshot. Keep the histogram
+    # separate from the hour aggregation so we never create a group per
+    # hour AND speed, which would add unnecessary work on the NAS.
+    sql = ("SELECT substr(name,1,11), direction, NULL, count(*), count(speed), "
+           "sum(speed), min(speed), max(speed), "
+           "count(CASE WHEN speed < 25 THEN 1 END), "
+           "count(CASE WHEN speed BETWEEN 25 AND 35 THEN 1 END), "
+           "count(CASE WHEN speed > 35 THEN 1 END)"
+           " FROM measurement" + where + " GROUP BY 1, 2"
+           " UNION ALL SELECT NULL, direction, " + SPEED_BAND + ", 0, count(speed), "
+           "NULL, NULL, NULL, 0, 0, 0 FROM measurement"
+           + where + (" AND " if where else " WHERE ") + "speed IS NOT NULL GROUP BY 2, 3")
     by_hour = [[0] * len(DIRECTIONS) for _ in range(24)]
     hour_speed = [[[0, 0] for _ in DIRECTIONS] for _ in range(24)]  # measured, sum
     by_weekday = [[0] * len(DIRECTIONS) for _ in range(7)]
+    weekday_speed = [[[0, 0] for _ in DIRECTIONS] for _ in range(7)]
     by_band = [[0] * len(DIRECTIONS) for _ in SPEED_BANDS]
     by_direction = [[0, 0, 0] for _ in DIRECTIONS]  # count, measured, sum
     total = measured = speed_sum = untimed = 0
     low = high = None
     local = ZoneInfo("Europe/Amsterdam")
-    for hour, direction, count, n, subtotal, minimum, maximum, *bands in db.execute(sql, params):
+    legacy_bands = [0, 0, 0]  # exact thresholds for the existing summary metric
+    @lru_cache(maxsize=4096)
+    def local_hour(hour):
+        try:
+            return datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc).astimezone(local)
+        except (ValueError, TypeError):
+            return None
+
+    for hour, direction, band, count, n, subtotal, minimum, maximum, *bands in db.execute(sql, params * 2):
         d = DIRECTIONS.index(direction_label(direction))
+        if band is not None:
+            by_band[band - 29][d] += n
+            continue
         total += count
         measured += n
         speed_sum += subtotal or 0
@@ -316,15 +335,17 @@ def traffic_statistics(db, query):
             low = minimum if low is None else min(low, minimum)
             high = maximum if high is None else max(high, maximum)
         for i, band_count in enumerate(bands):
-            by_band[i][d] += band_count
-        try:
-            stamp = datetime.strptime(hour, "%Y%m%dT%H").replace(tzinfo=timezone.utc).astimezone(local)
-            by_hour[stamp.hour][d] += count
-            hour_speed[stamp.hour][d][0] += n
-            hour_speed[stamp.hour][d][1] += subtotal or 0
-            by_weekday[stamp.weekday()][d] += count
-        except (ValueError, TypeError):
+            legacy_bands[i] += band_count
+        stamp = local_hour(hour)
+        if stamp is None:
             untimed += count
+            continue
+        by_hour[stamp.hour][d] += count
+        hour_speed[stamp.hour][d][0] += n
+        hour_speed[stamp.hour][d][1] += subtotal or 0
+        by_weekday[stamp.weekday()][d] += count
+        weekday_speed[stamp.weekday()][d][0] += n
+        weekday_speed[stamp.weekday()][d][1] += subtotal or 0
     def speed_entry(groups):
         count = sum(group[0] for group in groups)
         return {"count": count, "average": sum(group[1] for group in groups) / count if count else None}
@@ -339,9 +360,11 @@ def traffic_statistics(db, query):
         "hourSpeeds": [{"hour": hour, "all": speed_entry(groups),
                         "out": speed_entry(groups[:1]), "in": speed_entry(groups[1:2])}
                        for hour, groups in enumerate(hour_speed)],
-        "weekdays": list(zip(("Maandag", "Dinsdag", "Woensdag", "Donderdag", "Vrijdag", "Zaterdag", "Zondag"), by_weekday)),
+        "weekdays": list(zip((day.capitalize() for day in WEEKDAYS), by_weekday)),
+        "weekdaySpeeds": [{"day": day.capitalize(), "all": speed_entry(groups)}
+                          for day, groups in zip(WEEKDAYS, weekday_speed)],
         "speedBands": list(zip(SPEED_BANDS, by_band)),
-        "bands": [sum(by_band[0]), sum(by_band[1]), sum(map(sum, by_band[2:]))],
+        "bands": legacy_bands,
     }
 
 
