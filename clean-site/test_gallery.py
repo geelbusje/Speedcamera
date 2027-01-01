@@ -50,7 +50,7 @@ class GalleryTests(unittest.TestCase):
             self.gallery(similar=names[3])
 
     def test_similarity_without_index_is_actionable(self):
-        with self.assertRaisesRegex(ValueError, 'beeldkenmerken'):
+        with self.assertRaisesRegex(ValueError, 'geïndexeerd'):
             self.gallery(similar='old.jpg')
 
     def test_combined_local_date_speed_and_direction(self):

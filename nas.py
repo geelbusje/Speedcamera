@@ -823,6 +823,53 @@ def classify_vehicle(kind, palette, shape, light, samples, *, dark=False):
     return color, vehicle
 
 
+def backfill_archive_photo(channel):
+    """Index one old photo between videos, without rewriting images or measurements."""
+    if recognition is None:
+        return False
+    try:
+        config = load_json(ROOT / "metingen.json", {}).get(str(channel))
+        if not config or not config.get("points"):
+            return False
+        with PHOTO_LOCK, archive:
+            archive.execute("""CREATE TABLE IF NOT EXISTS similarity_archive (
+                name TEXT PRIMARY KEY, status TEXT NOT NULL)""")
+            row = archive.execute("""SELECT p.name FROM photo p
+                LEFT JOIN measurement m ON m.name=p.name
+                LEFT JOIN recognition r ON r.name=p.name
+                LEFT JOIN similarity_archive a ON a.name=p.name
+                WHERE r.name IS NULL AND a.name IS NULL AND coalesce(m.channel, ?)=?
+                ORDER BY p.name LIMIT 1""", (channel, channel)).fetchone()
+        if row is None:
+            return False
+        name = row["name"]
+        if not PHOTO_NAME.fullmatch(name):
+            status, features = "invalid", None
+        else:
+            status, features = "no-unambiguous-vehicle", None
+            try:
+                with Image.open(photos / name) as source:
+                    image = source.convert("RGB").resize((800, 600), Image.Resampling.LANCZOS)
+                detected = recognition.detect(image, config["points"][0], other_point=config["points"][1])
+                if detected is not None:
+                    palette, shape, _ = vehicle_features(detected[1])
+                    features = json.dumps([palette, shape])
+                    status = "indexed"
+            except OSError:
+                status = "unreadable"
+        with PHOTO_LOCK, archive:
+            if features is not None:
+                archive.execute("""INSERT OR IGNORE INTO recognition(name, features)
+                    SELECT name, ? FROM photo WHERE name=?""", (features, name))
+            archive.execute("INSERT OR IGNORE INTO similarity_archive VALUES (?, ?)", (name, status))
+        print(f"Archieffoto voor vergelijkbare auto's: {name} ({status})", flush=True)
+        return True
+    except Exception as error:
+        # A failed archive lookup must never abort or relabel a video import.
+        print(f"Archieffoto-index tijdelijk niet beschikbaar: {error}", file=sys.stderr, flush=True)
+        return False
+
+
 def train_archive(points):
     with PHOTO_LOCK:
         if archive.execute("SELECT 1 FROM migration WHERE name = 'archive-training-v1'").fetchone():
@@ -1504,9 +1551,11 @@ def watch_video_folder():
                     if video_import.import_path(path, channel=channel, start=start):
                         completed.add(key)
                         print(f"Video gereed: {path.name}", flush=True)
+                        backfill_archive_photo(channel)
                 except Exception as error:
                     print(f"Video uit map niet verwerkt ({path.name}): {error}", file=sys.stderr, flush=True)
                     video_import.update(folder_error=f"{path.name}: {error}")
+            backfill_archive_photo(channel)
             time.sleep(max(5, int(os.environ.get("VIDEO_SCAN_SECONDS", "15"))))
         except Exception as error:
             print(f"Videoscanner tijdelijk niet beschikbaar: {error}", file=sys.stderr)

@@ -66,6 +66,50 @@ class PhotoLabelsDisabled(unittest.TestCase):
         self.assertEqual(tuple(before), tuple(after))
         self.assertEqual(self.db.execute('SELECT count(*) FROM recognition').fetchone()[0], 3)
 
+    def test_backfill_existing_photos_is_resumable_and_preserves_originals(self):
+        names = ['20261229T100000000000Z-00000001.jpg', '20261229T110000000000Z-00000002.jpg']
+        self.db.execute('CREATE TABLE measurement(name TEXT PRIMARY KEY, channel INTEGER)')
+        for name in names:
+            self.frame.to_image().save(self.photos / name)
+            self.db.execute('INSERT INTO photo VALUES (?,100,42,?,?)', (name, 'Onbekend', 'Onbekend'))
+        self.db.commit()
+        original = {name: (self.photos / name).read_bytes() for name in names}
+        self.guard.detect.return_value = (7, Image.new('RGB', (100, 50), 'red'))
+        with patch.object(nas, 'load_json', return_value={'1': self.config}):
+            self.assertTrue(nas.backfill_archive_photo(1))
+            self.assertTrue(nas.backfill_archive_photo(1))
+            self.assertFalse(nas.backfill_archive_photo(1))
+        self.assertEqual(self.guard.detect.call_count, 2)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM similarity_archive').fetchone()[0], 2)
+        for name in names:
+            self.assertEqual((self.photos / name).read_bytes(), original[name])
+            self.assertIsNotNone(self.db.execute('SELECT features FROM recognition WHERE name=?', (name,)).fetchone())
+        self.assertEqual(self.db.execute('SELECT count(*) FROM measurement').fetchone()[0], 0)
+
+    def test_backfill_skips_ambiguous_and_missing_photos_without_retry_loop(self):
+        self.db.execute('CREATE TABLE measurement(name TEXT PRIMARY KEY, channel INTEGER)')
+        name = '20261229T100000000000Z-00000001.jpg'
+        self.db.execute('INSERT INTO photo VALUES (?,100,42,?,?)', (name, 'Onbekend', 'Onbekend'))
+        self.db.commit()
+        with patch.object(nas, 'load_json', return_value={'1': self.config}):
+            self.assertTrue(nas.backfill_archive_photo(1))
+            self.assertFalse(nas.backfill_archive_photo(1))
+        self.assertEqual(self.db.execute('SELECT status FROM similarity_archive').fetchone()[0], 'unreadable')
+        self.guard.detect.assert_not_called()
+
+    def test_backfill_does_not_index_ambiguous_detection(self):
+        self.db.execute('CREATE TABLE measurement(name TEXT PRIMARY KEY, channel INTEGER)')
+        name = '20261229T100000000000Z-00000001.jpg'
+        self.frame.to_image().save(self.photos / name)
+        self.db.execute('INSERT INTO photo VALUES (?,100,42,?,?)', (name, 'Onbekend', 'Onbekend'))
+        self.db.commit()
+        self.guard.detect.return_value = None
+        with patch.object(nas, 'load_json', return_value={'1': self.config}):
+            self.assertTrue(nas.backfill_archive_photo(1))
+            self.assertFalse(nas.backfill_archive_photo(1))
+        self.assertIsNone(self.db.execute('SELECT features FROM recognition WHERE name=?', (name,)).fetchone())
+        self.assertEqual(self.db.execute('SELECT status FROM similarity_archive').fetchone()[0], 'no-unambiguous-vehicle')
+
     def test_person_guard_still_suppresses_photo(self):
         self.guard.photo_contains_person.return_value = True
         self.assertEqual(self.save('person.jpg'), 'person')

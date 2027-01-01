@@ -287,7 +287,7 @@ def gallery_page(db, query, page):
         exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recognition'").fetchone()
         reference = db.execute("SELECT features FROM recognition WHERE name=?", (similar,)).fetchone() if exists else None
         if not reference:
-            raise ValueError("Deze foto heeft nog geen beeldkenmerken. Kies een nieuwere foto na de scannerupdate.")
+            raise ValueError("Deze foto is nog niet geïndexeerd of bevat geen eenduidig herkenbaar voertuig. Bestaande foto’s worden na de scannerupdate geleidelijk verwerkt.")
         db.create_function("visual_distance", 1, lambda features: visual_distance(features, reference[0]), deterministic=True)
         source += " JOIN recognition r ON r.name=p.name"
         where += (" AND " if where else " WHERE ") + "r.features IS NOT NULL"
