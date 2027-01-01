@@ -226,7 +226,10 @@ class GalleryTests(unittest.TestCase):
             self.gallery(weekday='not-a-day')
 
     def test_timeline_default_and_navigation(self):
-        timeline = self.timeline()
+        all_data = self.timeline()
+        self.assertEqual((all_data['from'], all_data['to']), ('2026-12-28', '2026-12-30'))
+        self.assertEqual(sum(p['count'] for p in all_data['points']), 4)
+        timeline = self.timeline(anchor='2026-12-30')
         self.assertEqual((timeline['from'], timeline['to']), ('2026-12-30','2026-12-30'))
         self.assertEqual(len(timeline['points']), 24)
         self.assertEqual(timeline['points'][0]['average'], 51)
@@ -286,10 +289,19 @@ class GalleryTests(unittest.TestCase):
 
     def test_timeline_invalid_and_large_requests(self):
         for filters in ({'unit':'minute'}, {'direction':'unknown'}, {'anchor':'garbage'},
-                        {'from':'2026-12-29'}, {'from':'2026-12-30','to':'2026-12-29'},
-                        {'unit':'hour','from':'2026-01-01','to':'2026-12-31'}):
+                        {'from':'2026-12-30','to':'2026-12-29'}):
             with self.assertRaises(ValueError):
                 self.timeline(**filters)
+
+    def test_timeline_long_period_keeps_all_data(self):
+        self.add('20260101T100000', 70, 'Motorfiets', 'Zwart', 'A-B')
+        result = self.timeline()
+        self.assertEqual(result['from'], '2026-01-01')
+        self.assertEqual(result['to'], '2026-12-30')
+        self.assertLessEqual(len(result['points']), server.TIMELINE_MAX_POINTS)
+        self.assertEqual(sum(p['count'] for p in result['points']), 5)
+        self.assertEqual(sum(p['count'] for p in self.timeline(**{'from':'2026-12-29'})['points']), 3)
+        self.assertEqual(sum(p['count'] for p in self.timeline(**{'to':'2026-12-28'})['points']), 2)
 
     def test_invalid_ranges(self):
         for filters in ({'min': 55, 'max': 20}, {'min': 'nan'}, {'from': '2026-12-30', 'to': '2026-12-29'}):

@@ -415,25 +415,40 @@ def speed_timeline(db, query):
         raise ValueError("Ongeldige tijdschaal of rijrichting.")
     local = ZoneInfo("Europe/Amsterdam")
     start_raw, end_raw = value("from"), value("to")
-    custom = bool(start_raw or end_raw)
+    custom = bool(start_raw or end_raw) or not value("anchor")
     if custom:
-        if not (start_raw and end_raw):
-            raise ValueError("Kies zowel de begin- als einddatum.")
-        start, last = timeline_day(start_raw), timeline_day(end_raw)
+        bounds = db.execute("SELECT min(name), max(name) FROM measurement").fetchone()
+        def bound_day(raw):
+            try:
+                return datetime.strptime(raw[:15], "%Y%m%dT%H%M%S").replace(
+                    tzinfo=timezone.utc).astimezone(local).date()
+            except (TypeError, ValueError):
+                return datetime.now(local).date()
+        start = timeline_day(start_raw) if start_raw else bound_day(bounds[0])
+        last = timeline_day(end_raw) if end_raw else bound_day(bounds[1])
+        # A single open bound outside the data still represents an empty period.
+        if not end_raw and last < start:
+            last = start
+        if not start_raw and start > last:
+            start = last
         if last < start:
             raise ValueError("De einddatum ligt voor de begindatum.")
         end = last + timedelta(days=1)
+        units = list(TIMELINE_WINDOWS)
+        while unit != "year":
+            if unit == "hour":
+                count = (datetime.combine(end, datetime.min.time(), local).astimezone(timezone.utc) -
+                         datetime.combine(start, datetime.min.time(), local).astimezone(timezone.utc)).total_seconds() / 3600
+            else:
+                key, count = timeline_floor(start, unit), 0
+                while key < end and count <= TIMELINE_MAX_POINTS:
+                    count += 1
+                    key = timeline_shift(key, unit, 1)
+            if count <= TIMELINE_MAX_POINTS:
+                break
+            unit = units[units.index(unit) + 1]
     else:
-        raw = value("anchor")
-        if raw:
-            anchor = timeline_day(raw)
-        else:
-            latest = db.execute("SELECT name FROM measurement ORDER BY name DESC LIMIT 1").fetchone()
-            try:
-                anchor = datetime.strptime(latest[0][:15], "%Y%m%dT%H%M%S").replace(
-                    tzinfo=timezone.utc).astimezone(local).date()
-            except (TypeError, ValueError, IndexError):
-                anchor = datetime.now(local).date()
+        anchor = timeline_day(value("anchor"))
         size = TIMELINE_WINDOWS[unit]
         end = timeline_shift(timeline_floor(anchor, unit), unit, 1)
         start = timeline_shift(end, unit, -size)

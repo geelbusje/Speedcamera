@@ -671,6 +671,11 @@ async function loadTimeline(refresh = false) {
     if (request !== timelineRequest) return;
     if (!response.ok) throw new Error(data.message || 'Tijdlijn tijdelijk niet beschikbaar.');
     timelineData = data;
+    timelineUnit = data.unit;
+    if (timelineWindow.anchor) {
+      timelineWindow = {from:data.from, to:data.to};
+      applyStatisticsPeriod(timelineWindow);
+    }
     byId('timeline-range').textContent = dateLabel(data.from) + ' t/m ' + dateLabel(data.to) +
       ' · gemiddelde per ' + timelineLabels[data.unit] + ' · Nederlandse tijd';
     if (!timelineDirty) {
@@ -698,9 +703,8 @@ function timelineFocus() {
 }
 function selectTimelineUnit(unit, anchor) {
   if (unit === timelineUnit || !timelineUnits.includes(unit)) return;
-  // Switching scale resets the explicit range, keeping the selected date in view.
-  const focus = anchor || (Object.keys(timelineWindow).length ? timelineFocus() : null);
-  timelineWindow = focus ? {anchor:focus} : {};
+  // Keep the selected period when changing the aggregation scale.
+  if (anchor) timelineWindow = {anchor};
   timelineUnit = unit;
   timelineDirty = false;
   timelineBox.scrollLeft = 0;
@@ -716,6 +720,7 @@ byId('timeline-out').onclick = () => zoomTimeline(1);
 function moveTimeline(key) {
   if (!timelineData || timelineBusy) return;
   timelineWindow = {...timelineData[key]};
+  if (!timelineWindow.anchor) applyStatisticsPeriod(timelineWindow);
   timelineDirty = false;
   timelineBox.scrollLeft = 0;
   loadTimeline();
@@ -723,13 +728,14 @@ function moveTimeline(key) {
 byId('timeline-prev').onclick = () => moveTimeline('previous');
 byId('timeline-next').onclick = () => moveTimeline('next');
 byId('timeline-latest').onclick = () => {
-  timelineWindow = {}; timelineDirty = false; timelineBox.scrollLeft = 0; loadTimeline();
+  statisticsForm.reset();
 };
 hourDirection.addEventListener('change', () => loadTimeline());
 timelineDates.addEventListener('input', () => {timelineDirty = true});
 timelineDates.addEventListener('submit', event => {
   event.preventDefault();
   timelineWindow = {from:timelineDates.elements.from.value,to:timelineDates.elements.to.value};
+  if (!timelineWindow.anchor) applyStatisticsPeriod(timelineWindow);
   timelineDirty = false;
   timelineBox.scrollLeft = 0;
   loadTimeline();
@@ -766,6 +772,17 @@ timelineBox.addEventListener('touchend', event => {
 timelineBox.addEventListener('touchcancel', () => {pinch = null;});
 const statisticsForm = byId('statistics-filters');
 let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
+function applyStatisticsPeriod(period) {
+  statisticsQuery = new URLSearchParams(period);
+  for (const key of ['from', 'to']) statisticsForm.elements[key].value = period[key] || '';
+  loadStatistics();
+}
+function syncTimelinePeriod() {
+  timelineWindow = Object.fromEntries(statisticsQuery);
+  timelineDirty = false;
+  timelineBox.scrollLeft = 0;
+  loadTimeline();
+}
 async function loadStatistics() {
   const request = ++statisticsRequest;
   try {
@@ -809,10 +826,12 @@ statisticsForm.addEventListener('submit', event => {
   statisticsQuery = new URLSearchParams();
   for (const [key, value] of new FormData(statisticsForm)) if (value) statisticsQuery.set(key, value);
   loadStatistics();
+  syncTimelinePeriod();
 });
 statisticsForm.addEventListener('reset', () => {
   statisticsQuery = new URLSearchParams();
   loadStatistics();
+  syncTimelinePeriod();
 });
 loadGallery(); loadStatistics(); loadTimeline();
 setInterval(() => { if (!viewer.open && !galleryBusy && galleryPage === 0) loadGallery(); loadStatistics(); loadTimeline(true); }, 30000);
