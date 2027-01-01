@@ -42,15 +42,15 @@ class PhotoLabelsDisabled(unittest.TestCase):
         return nas.save_photo((.9, self.frame, 7, (50, 200, 400, 400), dark), self.config,
                               (1., 'A-B'), 1, self.now, name, 42)
 
-    def test_default_skips_features_labels_and_recognition_database_work(self):
+    def test_default_stores_features_without_classifying_labels(self):
         self.assertFalse(nas.PHOTO_LABELS_ENABLED)
         statements = []
         self.db.set_trace_callback(statements.append)
-        with patch.object(nas, 'vehicle_features', side_effect=AssertionError('attributes disabled')), \
-             patch.object(nas, 'classify_vehicle', side_effect=AssertionError('attributes disabled')):
+        with patch.object(nas, 'classify_vehicle', side_effect=AssertionError('attributes disabled')):
             self.assertEqual(self.save('disabled.jpg'), 'saved')
         self.db.set_trace_callback(None)
-        self.assertFalse(any('recognition' in sql.lower() for sql in statements))
+        self.assertFalse(any('SELECT features' in sql for sql in statements))
+        self.assertEqual(self.db.execute('SELECT count(*) FROM recognition').fetchone()[0], 2)
         row = self.db.execute('SELECT speed,color,vehicle FROM photo').fetchone()
         self.assertEqual(tuple(row), (42, 'Onbekend', 'Onbekend'))
         self.assertEqual(tuple(self.db.execute('SELECT color,vehicle FROM recognition').fetchone()), ('Groen', 'Tractor'))
@@ -64,7 +64,7 @@ class PhotoLabelsDisabled(unittest.TestCase):
         self.assertEqual((self.photos / 'before.jpg').read_bytes(), (self.photos / 'after.jpg').read_bytes())
         before, after = self.db.execute('SELECT size,speed FROM photo ORDER BY name DESC').fetchall()
         self.assertEqual(tuple(before), tuple(after))
-        self.assertEqual(self.db.execute('SELECT count(*) FROM recognition').fetchone()[0], 2)
+        self.assertEqual(self.db.execute('SELECT count(*) FROM recognition').fetchone()[0], 3)
 
     def test_person_guard_still_suppresses_photo(self):
         self.guard.photo_contains_person.return_value = True

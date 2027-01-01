@@ -36,6 +36,23 @@ class GalleryTests(unittest.TestCase):
         with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:
             return server.gallery_page(reader, {key: [str(value)] for key, value in filters.items()}, page)
 
+    def test_visual_ranking_uses_features_across_dates(self):
+        names = [r[0] for r in self.writer.execute('SELECT name FROM photo ORDER BY name')]
+        self.writer.execute('CREATE TABLE recognition(name TEXT PRIMARY KEY, features TEXT)')
+        with self.writer:
+            for name, features in zip(names, ('[[1,0],[0,1]]', '[[0,1],[1,0]]', '[[0.9,0.1],[0.1,0.9]]')):
+                self.writer.execute('INSERT INTO recognition VALUES (?,?)', (name, features))
+        result = self.gallery(similar=names[0])
+        self.assertEqual(result['total'], 3)
+        self.assertEqual([p['name'] for p in result['photos']], [names[0], names[2], names[1]])
+        self.assertEqual(self.gallery(similar=names[0], min=40)['total'], 1)
+        with self.assertRaises(ValueError):
+            self.gallery(similar=names[3])
+
+    def test_similarity_without_index_is_actionable(self):
+        with self.assertRaisesRegex(ValueError, 'beeldkenmerken'):
+            self.gallery(similar='old.jpg')
+
     def test_combined_local_date_speed_and_direction(self):
         result = self.gallery(**{'from': '2026-12-29', 'to': '2026-12-29', 'min': 35, 'max': 45,
                                  'direction': 'A-B'})

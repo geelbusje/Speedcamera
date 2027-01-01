@@ -865,8 +865,9 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         return "person"
     status = "saved_dark" if dark else "saved"
     color = vehicle = "Onbekend"
-    if PHOTO_LABELS_ENABLED and box is not None:
+    if box is not None:
         palette, shape, light = vehicle_features(image.crop(box))
+    if PHOTO_LABELS_ENABLED and box is not None:
         with PHOTO_LOCK:
             # The expression equality lets SQLite read the partial index in rowid
             # order, preserving exactly the same latest 1000 confirmed examples.
@@ -896,7 +897,7 @@ def save_photo(selection, config, passage, channel, now, name, speed):
         store(photos / name, output.getbuffer())
         archive.execute("INSERT INTO photo(name, size, speed, color, vehicle) VALUES (?, ?, ?, ?, ?)",
                         (name, output.tell(), speed, color, vehicle))
-        if PHOTO_LABELS_ENABLED and box is not None:
+        if box is not None:
             archive.execute("INSERT INTO recognition(name, features) VALUES (?, ?)",
                             (name, json.dumps([palette, shape])))
     return status

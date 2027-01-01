@@ -258,6 +258,20 @@ def youtube_links(names):
         return {}
 
 
+def visual_distance(encoded, reference):
+    """Appearance ranking only; this does not establish vehicle identity."""
+    try:
+        a, b = json.loads(encoded), json.loads(reference)
+        if [len(v) for v in a] != [len(v) for v in b] or len(a) != 2:
+            return 999.0
+        distances = [sum((float(x)-float(y))**2 for x, y in zip(v, w))/len(v)
+                     for v, w in zip(a, b)]
+        result = sum(distances)
+        return result if math.isfinite(result) else 999.0
+    except (TypeError, ValueError, ZeroDivisionError, OverflowError, KeyError, IndexError):
+        return 999.0
+
+
 def gallery_page(db, query, page):
     where, params = gallery_filters(query)
     order = GALLERY_ORDERS.get(query.get("sort", ["newest"])[0])
@@ -266,6 +280,18 @@ def gallery_page(db, query, page):
     db.create_function("measurement_time", 1, measurement_time, deterministic=True)
     db.create_function("measurement_weekday", 1, measurement_weekday, deterministic=True)
     source = " FROM photo p LEFT JOIN measurement m ON m.name=p.name"
+    similar = query.get("similar", [""])[0]
+    if similar:
+        if len(similar) > 100 or not re.fullmatch(r"[A-Za-z0-9_.-]+", similar):
+            raise ValueError("Kies een geldige referentiefoto.")
+        exists = db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='recognition'").fetchone()
+        reference = db.execute("SELECT features FROM recognition WHERE name=?", (similar,)).fetchone() if exists else None
+        if not reference:
+            raise ValueError("Deze foto heeft nog geen beeldkenmerken. Kies een nieuwere foto na de scannerupdate.")
+        db.create_function("visual_distance", 1, lambda features: visual_distance(features, reference[0]), deterministic=True)
+        source += " JOIN recognition r ON r.name=p.name"
+        where += (" AND " if where else " WHERE ") + "r.features IS NOT NULL"
+        order = "visual_distance(r.features), p.name DESC"
     # Keep the count and page on the same short read snapshot; no writes or
     # photo filesystem scans, so the WAL video scanner can keep recording.
     db.execute("BEGIN")

@@ -381,7 +381,7 @@ async function loadGallery(page = galleryPage) {
     }));
     const total = galleryTotal.toLocaleString('nl-NL');
     const pages = Math.max(1, Math.ceil(galleryTotal / galleryPageSize));
-    byId('gallery-page').textContent = `Pagina ${galleryPage + 1} / ${pages} · ${total} ${galleryTotal === 1 ? 'foto' : 'foto’s'}`;
+    byId('gallery-page').textContent = (galleryFilters.has('similar') ? 'Vergelijkbare auto’s · ' : '') + `Pagina ${galleryPage + 1} / ${pages} · ${total} ${galleryTotal === 1 ? 'foto' : 'foto’s'}`;
     if (!galleryItems.length) galleryGrid.textContent = galleryFilters.toString() ? 'Geen foto’s gevonden met deze filters.' : 'Nog geen opgeslagen passagefoto’s.';
     return true;
   } catch (error) {
@@ -413,6 +413,14 @@ filterForm.addEventListener('submit', event => {
 });
 filterForm.elements.sort.addEventListener('change', () => filterForm.requestSubmit());
 filterForm.addEventListener('reset', () => applyGalleryFilters(new URLSearchParams()));
+byId('photo-similar').onclick = () => {
+  const item = galleryItems[photoIndex];
+  if (!item) return;
+  const query = new URLSearchParams(galleryFilters);
+  query.set('similar', item.name);
+  viewer.close();
+  applyGalleryFilters(query);
+};
 function showPhoto() {
   const item = galleryItems[photoIndex];
   if (!item) return;
