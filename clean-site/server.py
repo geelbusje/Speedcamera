@@ -316,6 +316,26 @@ SPEED_BANDS = ("< 30", *(str(speed) for speed in range(30, 66)), "> 65")
 SPEED_BAND = "min(66, max(29, cast(round(speed) as integer)))"
 
 
+@lru_cache(maxsize=32)
+def hour_block_minutes(first, last):
+    """Calendar minutes represented by each Dutch clock hour, including DST."""
+    local = ZoneInfo("Europe/Amsterdam")
+    days = (last - first).days + 1
+    minutes = [days * 60] * 24
+    start = datetime.combine(first, datetime.min.time(), local).astimezone(timezone.utc)
+    for offset in range(1, days + 1):
+        end = datetime.combine(first + timedelta(days=offset), datetime.min.time(), local).astimezone(timezone.utc)
+        if end - start != timedelta(days=1):
+            # A skipped or repeated Dutch hour contributes 0 or 120 minutes.
+            minutes = [value - 60 for value in minutes]
+            cursor = start
+            while cursor < end:
+                minutes[cursor.astimezone(local).hour] += 60
+                cursor += timedelta(hours=1)
+        start = end
+    return tuple(minutes)
+
+
 def traffic_statistics(db, query):
     """Aggregate all measurements, including those without a photo, using one read-only query.
 
@@ -395,6 +415,17 @@ def traffic_statistics(db, query):
         count = sum(group[0] for group in groups)
         return {"count": count, "average": sum(group[1] for group in groups) / count if count else None}
 
+    # Use full calendar days in the chosen period, including days with no
+    # passages. With open bounds, fall back to the first/last dated passage.
+    # This measures traffic per calendar minute, not verified camera uptime.
+    if daily:
+        first = query.get("from", [""])[0].strip()
+        last = query.get("to", [""])[0].strip()
+        minutes = hour_block_minutes(date.fromisoformat(first) if first else min(daily),
+                                     date.fromisoformat(last) if last else max(daily))
+    else:
+        minutes = (0,) * 24
+
     return {
         "total": total, "measured": measured, "average": speed_sum / measured if measured else None,
         "minimum": low, "maximum": high, "untimed": untimed,
@@ -402,6 +433,8 @@ def traffic_statistics(db, query):
         "directionSpeeds": [[label, aggregate[2] / aggregate[1] if aggregate[1] else None]
                             for label, aggregate in zip(DIRECTIONS, by_direction)],
         "hourBlocks": [[f"{hour:02d}:00–{hour:02d}:59", counts] for hour, counts in enumerate(by_hour)],
+        "hourRates": [sum(counts) / minutes[hour] if minutes[hour] else None
+                      for hour, counts in enumerate(by_hour)],
         "hourSpeeds": [{"hour": hour, "all": speed_entry(groups),
                         "out": speed_entry(groups[:1]), "in": speed_entry(groups[1:2])}
                        for hour, groups in enumerate(hour_speed)],

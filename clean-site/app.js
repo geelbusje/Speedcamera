@@ -486,6 +486,7 @@ document.addEventListener('keydown', event => {
 const chartDirections = ['Afferden uit', 'Afferden in', 'Onbekend'];
 const chartColors = ['out', 'in', 'unknown'];
 const numberFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 1});
+const rateFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 3});
 // One shared tooltip: no extra network requests and no changes to measurement data.
 const chartTooltip = document.createElement('div');
 chartTooltip.className = 'chart-tooltip';
@@ -532,7 +533,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') hide
 window.addEventListener('scroll', hideChartTooltip, {passive: true, capture: true});
 window.addEventListener('resize', hideChartTooltip);
 
-function barRow(label, values, max, unit = '', solidColor = null, measured = null) {
+function barRow(label, values, max, unit = '', solidColor = null, measured = null, rate = undefined) {
   const row = document.createElement('div'); row.className = 'bar-row';
   const name = document.createElement('span'); name.textContent = label;
   const track = document.createElement('div'); track.className = 'bar-track'; track.setAttribute('aria-hidden', 'true');
@@ -551,6 +552,13 @@ function barRow(label, values, max, unit = '', solidColor = null, measured = nul
     : [label, 'Totaal: ' + number.textContent + ' voertuigen',
       ...chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0))];
   if (measured != null) lines.push('Aantal snelheidsmetingen: ' + numberFormat.format(measured));
+  if (rate !== undefined) {
+    const formattedRate = rate == null ? '—' : rate > 0 && rate < 0.001 ? '<0,001' : rateFormat.format(rate);
+    const detail = document.createElement('small'); detail.className = 'bar-rate';
+    detail.textContent = formattedRate + '/min';
+    number.append(detail);
+    lines.push('Gemiddeld per minuut: ' + formattedRate);
+  }
   row.append(name, track, number);
   bindChartTooltip(row, lines);
   return row;
@@ -565,9 +573,9 @@ function placeBarRows(id, rows, split = false) {
     box.replaceChildren(...groups);
   } else box.replaceChildren(...rows);
 }
-function stackedBars(id, entries, split = false) {
+function stackedBars(id, entries, split = false, rates = []) {
   const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
-  placeBarRows(id, entries.map(([label, values]) => barRow(label, values, max)), split);
+  placeBarRows(id, entries.map(([label, values], i) => barRow(label, values, max, '', null, null, rates[i])), split);
 }
 function averageBars(id, entries, max, split = false) {
   placeBarRows(id, entries.map(([label, stats]) =>
@@ -835,7 +843,7 @@ async function loadStatistics() {
       title.textContent = label; number.textContent = value; card.append(title, number); return card;
     }));
     hideChartTooltip();
-    stackedBars('hour-chart', stats.hourBlocks || [], true);
+    stackedBars('hour-chart', stats.hourBlocks || [], true, stats.hourRates || []);
     stackedBars('weekday-chart', stats.weekdays || []);
     const hourAverages = (stats.hourSpeeds || []).map(row => {
       const hour = String(row.hour).padStart(2, '0');

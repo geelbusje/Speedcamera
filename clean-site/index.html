@@ -55,6 +55,7 @@
 .out{background:var(--chart-out)}.in{background:var(--chart-in)}.unknown{background:var(--chart-unknown)}.all{background:var(--chart-all)}
 .bar-row{grid-template-columns:minmax(95px,1fr) minmax(50px,2fr) minmax(38px,auto);margin:8px 0;gap:8px;font-variant-numeric:tabular-nums}
 .bar-row>span:last-child{text-align:right}
+.bar-rate{display:block;color:var(--muted);font-size:.78em;white-space:nowrap}
 .bar-track{display:flex;height:13px;border-radius:4px;overflow:hidden}
 .bar-track .segment{height:100%;flex-shrink:0}
 #gallery-grid strong{padding-bottom:4px}
@@ -185,7 +186,7 @@
       <span><i class="out"></i>Afferden uit</span><span><i class="in"></i>Afferden in</span><span><i class="unknown"></i>Onbekend</span>
     </div>
     <div class="chart-grid">
-      <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode.</p><div id="hour-chart" class="hour-groups"></div></article>
+      <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode, met het gemiddelde per minuut op basis van volledige kalenderdagen (niet gecorrigeerd voor camera-uitval).</p><div id="hour-chart" class="hour-groups"></div></article>
       <article class="wide"><h3>Gemiddelde snelheid per tijdsblok</h3><p class="chart-desc">Gemiddelde per uur van de dag over de gekozen periode, alle richtingen samen (km/u).</p><div id="hour-average-chart" class="hour-groups"></div></article>
       <article class="wide speed-profile">
         <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · Tijdlijn</h3><p class="chart-desc" id="timeline-range" aria-live="polite">Periode laden…</p></div>

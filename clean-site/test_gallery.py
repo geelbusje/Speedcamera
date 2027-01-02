@@ -162,6 +162,28 @@ class GalleryTests(unittest.TestCase):
         selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
         self.assertEqual(selected['hourSpeeds'][0]['all'], {'count': 1, 'average': 42.0})
 
+    def test_hour_rates_across_selected_calendar_days(self):
+        rates = self.stats()['hourRates']
+        self.assertEqual(len(rates), 24)
+        self.assertAlmostEqual(rates[0], 2 / (3 * 60))
+        self.assertEqual(rates[1], 0)
+        selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-31'})
+        self.assertAlmostEqual(selected['hourRates'][0], 2 / (3 * 60))
+        single = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
+        self.assertAlmostEqual(single['hourRates'][0], 1 / 60)
+        empty = self.stats(**{'from': '2026-12-27', 'to': '2026-12-27'})
+        self.assertEqual(empty['hourRates'], [None] * 24)
+
+    def test_hour_rates_dst(self):
+        self.add('20261025T003000', 35, 'Motorfiets', 'Zwart', 'A-B')
+        self.add('20261025T013000', 36, 'Motorfiets', 'Zwart', 'B-A')
+        autumn = self.stats(**{'from': '2026-10-25', 'to': '2026-10-25'})
+        self.assertAlmostEqual(autumn['hourRates'][2], 2 / 120)
+        self.add('20260329T013000', 35, 'Motorfiets', 'Zwart', 'A-B')
+        spring = self.stats(**{'from': '2026-03-29', 'to': '2026-03-29'})
+        self.assertIsNone(spring['hourRates'][2])
+        self.assertAlmostEqual(spring['hourRates'][3], 1 / 60)
+
     def test_weekday_average_is_weighted_and_respects_period(self):
         # Local Mondays across different weeks; one without photo, one without speed.
         self.add('20261221T100000', 40, 'Motorfiets', 'Zwart', 'A-B')
