@@ -162,27 +162,44 @@ class GalleryTests(unittest.TestCase):
         selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
         self.assertEqual(selected['hourSpeeds'][0]['all'], {'count': 1, 'average': 42.0})
 
-    def test_hour_rates_across_selected_calendar_days(self):
-        rates = self.stats()['hourRates']
-        self.assertEqual(len(rates), 24)
-        self.assertAlmostEqual(rates[0], 2 / (3 * 60))
-        self.assertEqual(rates[1], 0)
-        selected = self.stats(**{'from': '2026-12-29', 'to': '2026-12-31'})
-        self.assertAlmostEqual(selected['hourRates'][0], 2 / (3 * 60))
-        single = self.stats(**{'from': '2026-12-29', 'to': '2026-12-29'})
-        self.assertAlmostEqual(single['hourRates'][0], 1 / 60)
-        empty = self.stats(**{'from': '2026-12-27', 'to': '2026-12-27'})
-        self.assertEqual(empty['hourRates'], [None] * 24)
+    def minutes(self, hour, **filters):
+        query = {"hour": [str(hour)], **{key: [str(value)] for key, value in filters.items()}}
+        with closing(sqlite3.connect(self.path.as_uri() + '?mode=ro', uri=True)) as reader:
+            return server.minute_passages(reader, query)['minutes']
 
-    def test_hour_rates_dst(self):
+    def test_actual_minute_counts_across_selected_calendar_days(self):
+        self.add('20261228T230001', None, 'Motorfiets', 'Zwart', 'B-A')
+        self.add('20261228T230101', 35, 'Motorfiets', 'Zwart', 'A-B')
+        with self.writer:
+            self.writer.execute("INSERT INTO measurement VALUES (?, ?, ?)",
+                                ('20261229T235959000000Z-00000001.jpg', 45, None))
+        rows = self.minutes(0)
+        self.assertEqual(len(rows), 60)
+        self.assertEqual(rows[0], ['00:00', [2, 1, 0]])
+        self.assertEqual(rows[1], ['00:01', [1, 0, 0]])
+        self.assertEqual(rows[2], ['00:02', [0, 0, 0]])
+        self.assertEqual(rows[59], ['00:59', [0, 0, 1]])
+        self.assertEqual(sum(sum(values) for _, values in rows),
+                         sum(self.stats()['hourBlocks'][0][1]))
+        selected = self.minutes(0, **{'from': '2026-12-29', 'to': '2026-12-29'})
+        self.assertEqual(selected[0], ['00:00', [1, 1, 0]])
+        self.assertEqual(selected[59], ['00:59', [0, 0, 0]])
+        empty = self.minutes(0, **{'from': '2026-12-27', 'to': '2026-12-27'})
+        self.assertTrue(all(values == [0, 0, 0] for _, values in empty))
+        for invalid in (-1, 24, 'a', ''):
+            with self.assertRaises(ValueError):
+                self.minutes(invalid)
+
+    def test_minute_counts_dst(self):
         self.add('20261025T003000', 35, 'Motorfiets', 'Zwart', 'A-B')
         self.add('20261025T013000', 36, 'Motorfiets', 'Zwart', 'B-A')
-        autumn = self.stats(**{'from': '2026-10-25', 'to': '2026-10-25'})
-        self.assertAlmostEqual(autumn['hourRates'][2], 2 / 120)
+        autumn = self.minutes(2, **{'from': '2026-10-25', 'to': '2026-10-25'})
+        self.assertEqual(autumn[30], ['02:30', [1, 1, 0]])
         self.add('20260329T013000', 35, 'Motorfiets', 'Zwart', 'A-B')
-        spring = self.stats(**{'from': '2026-03-29', 'to': '2026-03-29'})
-        self.assertIsNone(spring['hourRates'][2])
-        self.assertAlmostEqual(spring['hourRates'][3], 1 / 60)
+        spring = self.minutes(2, **{'from': '2026-03-29', 'to': '2026-03-29'})
+        self.assertTrue(all(values == [0, 0, 0] for _, values in spring))
+        self.assertEqual(self.minutes(3, **{'from': '2026-03-29', 'to': '2026-03-29'})[30],
+                         ['03:30', [1, 0, 0]])
 
     def test_weekday_average_is_weighted_and_respects_period(self):
         # Local Mondays across different weeks; one without photo, one without speed.

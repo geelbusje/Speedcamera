@@ -157,6 +157,19 @@ class TestAdmin(TestCase):
         self.assertEqual(self.request('/admin/')[1]['Location'], '/#beheer')
         self.assertEqual(self.request('/admin/login', 'POST', {'password': self.password})[0], 503)
 
+    def test_public_minute_passages(self):
+        status, _, body = self.request('/minute-passages?hour=11&from=2026-12-29&to=2026-12-29')
+        self.assertEqual(status, 200)
+        minutes = json.loads(body)['minutes']
+        self.assertEqual(len(minutes), 60)
+        self.assertEqual(minutes[0], ['11:00', [1, 0, 0]])
+        self.assertEqual(minutes[1], ['11:01', [0, 0, 0]])
+        self.assertEqual(self.request('/minute-passages?hour=24')[0], 400)
+        with mock.patch.dict(os.environ, MEASUREMENT_DB=str(self.data / 'missing.sqlite')):
+            status, _, body = self.request('/minute-passages?hour=11')
+            self.assertEqual(status, 200)
+            self.assertEqual(json.loads(body)['minutes'][0], ['11:00', [0, 0, 0]])
+
     def test_photo_attributes_absent_from_public_and_admin_gallery(self):
         cookie = self.login()
         for path, session in (('/', None), ('/admin/', cookie)):

@@ -316,24 +316,36 @@ SPEED_BANDS = ("< 30", *(str(speed) for speed in range(30, 66)), "> 65")
 SPEED_BAND = "min(66, max(29, cast(round(speed) as integer)))"
 
 
-@lru_cache(maxsize=32)
-def hour_block_minutes(first, last):
-    """Calendar minutes represented by each Dutch clock hour, including DST."""
+def minute_passages(db, query):
+    """Actual passage counts per minute in the selected Dutch clock hour."""
+    raw = query.get("hour", [""])[0]
+    if not re.fullmatch(r"[0-9]{1,2}", raw) or not 0 <= int(raw) <= 23:
+        raise ValueError("Kies een uur tussen 0 en 23.")
+    hour = int(raw)
+    clauses, params = date_filters(query, "name")
     local = ZoneInfo("Europe/Amsterdam")
-    days = (last - first).days + 1
-    minutes = [days * 60] * 24
-    start = datetime.combine(first, datetime.min.time(), local).astimezone(timezone.utc)
-    for offset in range(1, days + 1):
-        end = datetime.combine(first + timedelta(days=offset), datetime.min.time(), local).astimezone(timezone.utc)
-        if end - start != timedelta(days=1):
-            # A skipped or repeated Dutch hour contributes 0 or 120 minutes.
-            minutes = [value - 60 for value in minutes]
-            cursor = start
-            while cursor < end:
-                minutes[cursor.astimezone(local).hour] += 60
-                cursor += timedelta(hours=1)
-        start = end
-    return tuple(minutes)
+
+    @lru_cache(maxsize=4096)
+    def clock_hour(utc_hour):
+        try:
+            return datetime.strptime(utc_hour, "%Y%m%dT%H").replace(
+                tzinfo=timezone.utc).astimezone(local).hour
+        except (ValueError, TypeError):
+            return None
+
+    # Evaluate the time zone once per UTC hour, and only group the minute
+    # counts for the requested hour. No photo reads or database writes.
+    db.create_function("clock_hour", 1, clock_hour, deterministic=True)
+    clauses.append("clock_hour(substr(name,1,11)) = ?")
+    params.append(hour)
+    counts = [[0] * len(DIRECTIONS) for _ in range(60)]
+    sql = ("SELECT substr(name,12,2), direction, count(*) FROM measurement WHERE " +
+           " AND ".join(clauses) + " GROUP BY 1, 2")
+    for minute, direction, count in db.execute(sql, params):
+        if re.fullmatch(r"[0-5][0-9]", minute or ""):
+            counts[int(minute)][DIRECTIONS.index(direction_label(direction))] += count
+    return {"hour": hour, "minutes": [[f"{hour:02d}:{minute:02d}", values]
+                                      for minute, values in enumerate(counts)]}
 
 
 def traffic_statistics(db, query):
@@ -415,17 +427,6 @@ def traffic_statistics(db, query):
         count = sum(group[0] for group in groups)
         return {"count": count, "average": sum(group[1] for group in groups) / count if count else None}
 
-    # Use full calendar days in the chosen period, including days with no
-    # passages. With open bounds, fall back to the first/last dated passage.
-    # This measures traffic per calendar minute, not verified camera uptime.
-    if daily:
-        first = query.get("from", [""])[0].strip()
-        last = query.get("to", [""])[0].strip()
-        minutes = hour_block_minutes(date.fromisoformat(first) if first else min(daily),
-                                     date.fromisoformat(last) if last else max(daily))
-    else:
-        minutes = (0,) * 24
-
     return {
         "total": total, "measured": measured, "average": speed_sum / measured if measured else None,
         "minimum": low, "maximum": high, "untimed": untimed,
@@ -433,8 +434,6 @@ def traffic_statistics(db, query):
         "directionSpeeds": [[label, aggregate[2] / aggregate[1] if aggregate[1] else None]
                             for label, aggregate in zip(DIRECTIONS, by_direction)],
         "hourBlocks": [[f"{hour:02d}:00–{hour:02d}:59", counts] for hour, counts in enumerate(by_hour)],
-        "hourRates": [sum(counts) / minutes[hour] if minutes[hour] else None
-                      for hour, counts in enumerate(by_hour)],
         "hourSpeeds": [{"hour": hour, "all": speed_entry(groups),
                         "out": speed_entry(groups[:1]), "in": speed_entry(groups[1:2])}
                        for hour, groups in enumerate(hour_speed)],
@@ -884,7 +883,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.asset("index.html", "text/html; charset=utf-8")
             if route.path == "/admin/sample.jpg":
                 return self.asset("sample.jpg", "image/jpeg")
-        if route.path in ("/gallery", "/statistics", "/speed-timeline"):
+        if route.path in ("/gallery", "/statistics", "/speed-timeline", "/minute-passages"):
             database = Path(os.environ.get("MEASUREMENT_DB", "/data/foto-index.sqlite"))
             query = parse_qs(route.query)
             if not database.is_file():
@@ -893,7 +892,12 @@ class Handler(BaseHTTPRequestHandler):
                 with closing(sqlite3.connect(":memory:")) as empty:
                     empty.execute("CREATE TABLE measurement(name TEXT, speed INTEGER, direction TEXT)")
                     try:
-                        result = speed_timeline(empty, query) if route.path == "/speed-timeline" else traffic_statistics(empty, {})
+                        if route.path == "/minute-passages":
+                            result = minute_passages(empty, query)
+                        elif route.path == "/speed-timeline":
+                            result = speed_timeline(empty, query)
+                        else:
+                            result = traffic_statistics(empty, {})
                         return self.reply(200, result)
                     except (ValueError, OverflowError) as error:
                         return self.reply(400, {"message": str(error)})
@@ -905,6 +909,8 @@ class Handler(BaseHTTPRequestHandler):
                         return self.reply(200, result)
                     if route.path == "/speed-timeline":
                         return self.reply(200, speed_timeline(db, query))
+                    if route.path == "/minute-passages":
+                        return self.reply(200, minute_passages(db, query))
                     return self.reply(200, traffic_statistics(db, query))
             except (ValueError, OverflowError) as error:
                 return self.reply(400, {"message": str(error)})

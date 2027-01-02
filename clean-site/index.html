@@ -55,7 +55,12 @@
 .out{background:var(--chart-out)}.in{background:var(--chart-in)}.unknown{background:var(--chart-unknown)}.all{background:var(--chart-all)}
 .bar-row{grid-template-columns:minmax(95px,1fr) minmax(50px,2fr) minmax(38px,auto);margin:8px 0;gap:8px;font-variant-numeric:tabular-nums}
 .bar-row>span:last-child{text-align:right}
-.bar-rate{display:block;color:var(--muted);font-size:.78em;white-space:nowrap}
+#passage-hour{font:inherit;font-size:.85rem;color:var(--text);background:var(--control);border:1px solid var(--control-line);border-radius:6px;padding:8px;max-width:100%}
+.passage-controls{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap;margin:0 0 12px}
+.passage-controls label{font-size:.85rem;color:var(--label);display:flex;align-items:center;gap:8px}
+#passage-status{font-size:.84rem;color:var(--muted);margin:0}
+#hour-chart .bar-row[role=button]{cursor:pointer}
+#hour-chart .bar-row[role=button]:hover .bar-track{outline:1px solid var(--focus)}
 .bar-track{display:flex;height:13px;border-radius:4px;overflow:hidden}
 .bar-track .segment{height:100%;flex-shrink:0}
 #gallery-grid strong{padding-bottom:4px}
@@ -186,7 +191,10 @@
       <span><i class="out"></i>Afferden uit</span><span><i class="in"></i>Afferden in</span><span><i class="unknown"></i>Onbekend</span>
     </div>
     <div class="chart-grid">
-      <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Aantal passages per uur van de dag, opgeteld over de gekozen periode, met het gemiddelde per minuut op basis van volledige kalenderdagen (niet gecorrigeerd voor camera-uitval).</p><div id="hour-chart" class="hour-groups"></div></article>
+      <article class="wide"><h3>Voertuigen per tijdsblok</h3><p class="chart-desc">Klik op een uur voor het werkelijke aantal passages per minuut. Bij meerdere dagen worden dezelfde klokminuten opgeteld.</p>
+        <div class="passage-controls"><label>Weergave<select id="passage-hour" aria-label="Passages per uur of minuut"><option value="">Alle uren</option></select></label><p id="passage-status" role="status"></p></div>
+        <div id="hour-chart" class="hour-groups"></div>
+      </article>
       <article class="wide"><h3>Gemiddelde snelheid per tijdsblok</h3><p class="chart-desc">Gemiddelde per uur van de dag over de gekozen periode, alle richtingen samen (km/u).</p><div id="hour-average-chart" class="hour-groups"></div></article>
       <article class="wide speed-profile">
         <div class="speed-profile-header"><div><h3>Gemiddelde snelheid · Tijdlijn</h3><p class="chart-desc" id="timeline-range" aria-live="polite">Periode laden…</p></div>
@@ -242,7 +250,7 @@
     <ul id="youtube-recent" aria-label="Recente YouTube-uploads"></ul>
   </section>
   <footer id="system"><div><div class="eyebrow">04 / Systeembeheer</div><p id="status" role="status" aria-live="polite"></p><small id="version">Versie wordt geladen.</small></div><button id="update" type="button">Bijwerken vanaf GitHub</button></footer><!--/admin-->
-</main><script src="/app.js?v=gallery2" defer></script></body></html>
+</main><script src="/app.js?v=minute-passages" defer></script></body></html>
 
 
 

@@ -486,7 +486,6 @@ document.addEventListener('keydown', event => {
 const chartDirections = ['Afferden uit', 'Afferden in', 'Onbekend'];
 const chartColors = ['out', 'in', 'unknown'];
 const numberFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 1});
-const rateFormat = new Intl.NumberFormat('nl-NL', {maximumFractionDigits: 3});
 // One shared tooltip: no extra network requests and no changes to measurement data.
 const chartTooltip = document.createElement('div');
 chartTooltip.className = 'chart-tooltip';
@@ -533,7 +532,7 @@ document.addEventListener('keydown', event => { if (event.key === 'Escape') hide
 window.addEventListener('scroll', hideChartTooltip, {passive: true, capture: true});
 window.addEventListener('resize', hideChartTooltip);
 
-function barRow(label, values, max, unit = '', solidColor = null, measured = null, rate = undefined) {
+function barRow(label, values, max, unit = '', solidColor = null, measured = null) {
   const row = document.createElement('div'); row.className = 'bar-row';
   const name = document.createElement('span'); name.textContent = label;
   const track = document.createElement('div'); track.className = 'bar-track'; track.setAttribute('aria-hidden', 'true');
@@ -552,13 +551,6 @@ function barRow(label, values, max, unit = '', solidColor = null, measured = nul
     : [label, 'Totaal: ' + number.textContent + ' voertuigen',
       ...chartDirections.map((direction, i) => direction + ': ' + numberFormat.format(values[i] || 0))];
   if (measured != null) lines.push('Aantal snelheidsmetingen: ' + numberFormat.format(measured));
-  if (rate !== undefined) {
-    const formattedRate = rate == null ? '—' : rate > 0 && rate < 0.001 ? '<0,001' : rateFormat.format(rate);
-    const detail = document.createElement('small'); detail.className = 'bar-rate';
-    detail.textContent = formattedRate + '/min';
-    number.append(detail);
-    lines.push('Gemiddeld per minuut: ' + formattedRate);
-  }
   row.append(name, track, number);
   bindChartTooltip(row, lines);
   return row;
@@ -573,9 +565,9 @@ function placeBarRows(id, rows, split = false) {
     box.replaceChildren(...groups);
   } else box.replaceChildren(...rows);
 }
-function stackedBars(id, entries, split = false, rates = []) {
+function stackedBars(id, entries, split = false) {
   const max = Math.max(1, ...entries.map(([, values]) => values.reduce((a,b) => a+b, 0)));
-  placeBarRows(id, entries.map(([label, values], i) => barRow(label, values, max, '', null, null, rates[i])), split);
+  placeBarRows(id, entries.map(([label, values]) => barRow(label, values, max)), split);
 }
 function averageBars(id, entries, max, split = false) {
   placeBarRows(id, entries.map(([label, stats]) =>
@@ -814,6 +806,66 @@ function updateDailyReports(result) {
 }
 const statisticsForm = byId('statistics-filters');
 let statisticsQuery = new URLSearchParams(), statisticsRequest = 0;
+const passageHour = byId('passage-hour'), passageStatus = byId('passage-status');
+let passageHours = [], passageRequest = 0, passageRenderedKey = '';
+for (let hour = 0; hour < 24; hour++) {
+  const option = document.createElement('option');
+  const label = String(hour).padStart(2, '0');
+  option.value = String(hour);
+  option.textContent = label + ':00–' + label + ':59';
+  passageHour.append(option);
+}
+async function renderPassageChart() {
+  const request = ++passageRequest;
+  const hour = passageHour.value;
+  hideChartTooltip();
+  if (hour === '') {
+    passageRenderedKey = '';
+    passageStatus.textContent = '';
+    const max = Math.max(1, ...passageHours.map(([, values]) => values.reduce((a,b) => a+b, 0)));
+    const rows = passageHours.map(([label, values], i) => {
+      const row = barRow(label, values, max);
+      row.setAttribute('role', 'button');
+      row.setAttribute('aria-label', row.getAttribute('aria-label') + ' · Toon per minuut');
+      const open = () => {
+        passageHour.value = String(i);
+        passageHour.focus();
+        renderPassageChart();
+      };
+      row.addEventListener('click', open);
+      row.addEventListener('keydown', event => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
+      });
+      return row;
+    });
+    placeBarRows('hour-chart', rows, true);
+    return;
+  }
+  const query = new URLSearchParams(statisticsQuery);
+  query.set('hour', hour);
+  const key = query.toString();
+  if (key !== passageRenderedKey) {
+    passageRenderedKey = '';
+    passageStatus.textContent = 'Minuutgegevens laden…';
+    byId('hour-chart').replaceChildren();
+  }
+  try {
+    const response = await fetch('/minute-passages?' + query, {cache:'no-store'});
+    const data = await response.json();
+    if (request !== passageRequest) return;
+    if (!response.ok) throw new Error(data.message || 'Minuutgegevens tijdelijk niet beschikbaar.');
+    stackedBars('hour-chart', data.minutes, true);
+    passageRenderedKey = key;
+    const total = data.minutes.reduce((sum, [, values]) => sum + values.reduce((a,b) => a+b, 0), 0);
+    passageStatus.textContent = numberFormat.format(total) + ' passages in dit uur, opgeteld over de gekozen periode.';
+  } catch (error) {
+    if (request === passageRequest) passageStatus.textContent = error.message;
+  }
+}
+passageHour.addEventListener('change', renderPassageChart);
 function applyStatisticsPeriod(period) {
   statisticsQuery = new URLSearchParams(period);
   for (const key of ['from', 'to']) statisticsForm.elements[key].value = period[key] || '';
@@ -827,6 +879,7 @@ function syncTimelinePeriod() {
 }
 async function loadStatistics() {
   const request = ++statisticsRequest;
+  ++passageRequest;
   try {
     const response = await fetch('/statistics?' + statisticsQuery, {cache:'no-store'});
     const stats = await response.json();
@@ -843,7 +896,8 @@ async function loadStatistics() {
       title.textContent = label; number.textContent = value; card.append(title, number); return card;
     }));
     hideChartTooltip();
-    stackedBars('hour-chart', stats.hourBlocks || [], true, stats.hourRates || []);
+    passageHours = stats.hourBlocks || [];
+    renderPassageChart();
     stackedBars('weekday-chart', stats.weekdays || []);
     const hourAverages = (stats.hourSpeeds || []).map(row => {
       const hour = String(row.hour).padStart(2, '0');
